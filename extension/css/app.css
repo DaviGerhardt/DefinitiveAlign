@@ -12,6 +12,7 @@
   --accent-soft: #2c4266;
   --err: #ff7a6b;
   --ok: #4fc98a;
+  --warn: #f2b64c;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
@@ -81,6 +82,7 @@ svg .f { fill: currentColor; stroke: none; }
   background: var(--bg-2); border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: #666; flex-shrink: 0; }
 .dot.ok { background: var(--ok); } .dot.err { background: var(--err); } .dot.info { background: var(--accent); }
+.dot.warn { background: var(--warn); }
 .msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg.err { color: var(--err); }
 .undo { display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 4px;

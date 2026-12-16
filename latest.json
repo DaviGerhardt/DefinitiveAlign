@@ -1,4 +1,4 @@
 {
-  "version": "1.0.0",
-  "notes": "Primeira versao: Anchor Point Mover (grade 3x3, Motion + Transform, sem a imagem sair do lugar) e Align (sequencia ou selecao), com keyframes de Position andando juntos e botao Desfazer."
+  "version": "1.0.1",
+  "notes": "Anchor point com animacao (pop in, pop out): agora a animacao sai do ponto escolhido. Os keyframes andam todos juntos e a imagem fica no lugar no tamanho final dela, nao importa onde esta a agulha. Funciona com varios efeitos Transform empilhados (presets). Sem a piscada de 1 frame ao mover o anchor. Shift + clique em centralizar: centraliza nos dois eixos. Aviso no rodape quando um efeito pode deslocar o resultado. Novo no menu: Diagnostico."
 }

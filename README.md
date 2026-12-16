@@ -16,11 +16,12 @@ Sem Creative Cloud nem ZXP installer: o instalador só copia a pasta para
 ## Usar
 | Parte | O que faz |
 |---|---|
-| **Anchor Point** (grade 3×3) | Leva o Anchor Point do **Motion** e, se o clipe tiver, do efeito **Transform** para aquele ponto do clipe (com o crop do Motion). A Position é compensada: a imagem não se mexe. **Alt + clique** move o anchor sem compensar. |
-| **Align** (6 botões) | Esquerda, centro horizontal, direita, topo, centro vertical, base. **Sequência**: alinha ao quadro. **Seleção**: alinha os clipes selecionados entre si (2 ou mais). |
-| **Keyframes** | Se a Position tem keyframes, todos andam juntos: a animação continua a mesma, só muda de lugar. |
+| **Anchor Point** (grade 3×3) | Leva o Anchor Point do **Motion** e de **todos os efeitos Transform** do clipe (presets com vários Transforms empilhados também) para aquele ponto do clipe (com o crop do Motion). A Position é compensada: a imagem não se mexe. **Alt + clique** move o anchor sem compensar. |
+| **Align** (6 botões) | Esquerda, centro horizontal, direita, topo, centro vertical, base. **Sequência**: alinha ao quadro. **Seleção**: alinha os clipes selecionados entre si (2 ou mais). **Shift + clique** num dos centros centraliza nos dois eixos. |
+| **Keyframes** | Todos os keyframes de Position e Anchor Point andam juntos: a animação continua a mesma, só muda de lugar. Com animação de escala (pop in, pop out), a imagem fica no lugar no momento em que está maior, e a animação passa a sair do anchor escolhido. |
 | **Desfazer** (rodapé) | Volta o último clique inteiro de uma vez. (O Ctrl+Z do Premiere também funciona, mas desfaz uma propriedade por vez.) |
-| **Menu ≡** | Liga/desliga "Aplicar também no Transform", procurar atualização, GitHub, versão. |
+| **Menu ≡** | Liga/desliga "Aplicar também no Transform", Diagnóstico, procurar atualização, GitHub, versão. |
+| **Diagnóstico** | Com um clipe selecionado, grava tudo o que o script lê dele em `%APPDATA%\DefinitiveAlign\diagnostico.txt`, copia e abre no Bloco de Notas. Mande esse texto quando algo não ficar certo. |
 
 Leva em conta Scale, Scale Width, Rotation e o Crop do Motion. O tamanho do clipe vem da mídia original.
 
@@ -28,6 +29,7 @@ Leva em conta Scale, Scale Width, Rotation e o Crop do Motion. O tamanho do clip
 - **Legendas da trilha de Captions** não aparecem para scripts: o Premiere não deixa ler nem mover.
 - **Textos e gráficos (Essential Graphics, MOGRT)**: o Premiere não informa o tamanho da caixa de texto, então eles são tratados como um quadro do tamanho da sequência. O rodapé avisa "tamanho aproximado".
 - **Skew** do Transform e "Escalar para o tamanho do quadro" não entram na conta.
+- Efeitos que mexem na imagem e o plugin não sabe calcular (Basic 3D, Offset, Corner Pin, Crop, Mirror, zoom/shake de terceiros...): o rodapé avisa em amarelo.
 
 ## Atualizações
 O painel confere os Releases deste repositório ao abrir (e a cada 6 h). Se houver versão nova, aparece um aviso no topo; um clique baixa, confere o SHA-256, guarda backup da versão atual e troca os arquivos.

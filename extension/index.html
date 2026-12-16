@@ -33,9 +33,11 @@
       <div class="menu" id="menu" role="menu" hidden>
         <button role="menuitemcheckbox" id="mTransform" aria-checked="true"><svg class="chk"><use href="#i-check"/></svg>Aplicar também no Transform</button>
         <button role="menuitem" id="mUpdate">Procurar atualização</button>
+        <button role="menuitem" id="mDiag" title="Grava o que o plugin lê do clipe selecionado">Diagnóstico</button>
         <button role="menuitem" id="mGithub">Abrir no GitHub</button>
         <div class="menu-sep"></div>
         <div class="menu-note">Alt + clique na grade: move o anchor sem compensar a posição.</div>
+        <div class="menu-note">Shift + clique num centro: centraliza nos dois eixos.</div>
         <div class="menu-note" id="mVersion">v0.0.0 · by revmpt</div>
       </div>
     </header>
@@ -71,10 +73,10 @@
       </div>
       <div class="aligns" id="aligns">
         <button data-a="left" title="Alinhar à esquerda" aria-label="Alinhar à esquerda"><svg><use href="#a-left"/></svg></button>
-        <button data-a="hcenter" title="Centralizar na horizontal" aria-label="Centralizar na horizontal"><svg><use href="#a-hcenter"/></svg></button>
+        <button data-a="hcenter" title="Centralizar na horizontal (Shift: nos dois eixos)" aria-label="Centralizar na horizontal"><svg><use href="#a-hcenter"/></svg></button>
         <button data-a="right" title="Alinhar à direita" aria-label="Alinhar à direita"><svg><use href="#a-right"/></svg></button>
         <button data-a="top" title="Alinhar ao topo" aria-label="Alinhar ao topo"><svg><use href="#a-top"/></svg></button>
-        <button data-a="vcenter" title="Centralizar na vertical" aria-label="Centralizar na vertical"><svg><use href="#a-vcenter"/></svg></button>
+        <button data-a="vcenter" title="Centralizar na vertical (Shift: nos dois eixos)" aria-label="Centralizar na vertical"><svg><use href="#a-vcenter"/></svg></button>
         <button data-a="bottom" title="Alinhar à base" aria-label="Alinhar à base"><svg><use href="#a-bottom"/></svg></button>
       </div>
     </section>

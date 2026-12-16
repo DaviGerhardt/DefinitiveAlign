@@ -13,7 +13,7 @@
     $('msg').className = 'msg' + (kind === 'err' ? ' err' : '');
     $('dot').className = 'dot' + (kind ? ' ' + kind : '');
     clearTimeout(msgTimer);
-    if (!sticky) msgTimer = setTimeout(refreshInfo, 4000);
+    if (!sticky) msgTimer = setTimeout(refreshInfo, kind === 'warn' ? 8000 : 4000);
   }
   function plural(n, a, b) { return n + ' ' + (n === 1 ? a : b); }
 
@@ -44,9 +44,17 @@
       if (r.ok) {
         const parts = r.value.split('|');
         const n = Number(parts[0]) || 0, guessed = Number(parts[1]) || 0;
+        const warns = (parts[2] || '').split(';').filter(Boolean);
         let t = okText + ' · ' + plural(n, 'clipe', 'clipes');
-        if (guessed) t += ' (texto/gráfico: tamanho aproximado)';
-        status(t, 'ok');
+        if (warns.length) {
+          // efeito que mexe na imagem e o plugin nao sabe calcular
+          status(warns.join(', ') + ' pode deslocar · ' + plural(n, 'clipe', 'clipes'), 'warn');
+          $('msg').title = 'O efeito ' + warns.join(', ') + ' mexe na imagem e o DefinitiveAlign não sabe calcular ele.';
+        } else {
+          if (guessed) t += ' (texto/gráfico: tamanho aproximado)';
+          status(t, 'ok');
+          $('msg').title = '';
+        }
         markLast(container, btn);
         FP.log(fn, args.join(','), '->', r.value);
       } else {
@@ -78,12 +86,15 @@
   // ---------- align ----------
   const ALIGN_NAMES = {
     left: 'Esquerda', hcenter: 'Centro horizontal', right: 'Direita',
-    top: 'Topo', vcenter: 'Centro vertical', bottom: 'Base',
+    top: 'Topo', vcenter: 'Centro vertical', bottom: 'Base', center: 'Centro (H + V)',
   };
   $('aligns').querySelectorAll('button').forEach(function (b) {
-    b.addEventListener('click', function () {
-      const a = b.dataset.a, t = FP.config.target;
-      run('da_align', [a, t], ALIGN_NAMES[a], b, $('aligns'));
+    b.addEventListener('click', function (ev) {
+      const t = FP.config.target;
+      let a = b.dataset.a;
+      // Shift + clique num dos centros: centraliza nos dois eixos
+      if (ev.shiftKey && (a === 'hcenter' || a === 'vcenter')) a = 'center';
+      run('da_align', [a, t, FP.config.useTransform ? '1' : '0'], ALIGN_NAMES[a], b, $('aligns'));
     });
   });
 
@@ -138,6 +149,32 @@
   });
   $('mUpdate').addEventListener('click', function () { openMenu(false); checkUpdate(true); });
   $('mGithub').addEventListener('click', function () { openMenu(false); FP.openUrl(GITHUB); });
+  $('mDiag').addEventListener('click', async function () {
+    openMenu(false);
+    const r = await FP.host('da_diag');
+    const text = (r.ok ? r.value : 'ERRO: ' + r.error).replace(/\r?\n/g, '\r\n') +
+      '\r\n\r\nPainel v' + FP.version + ' · host.jsx: ' + FP.hostLoad + '\r\n';
+    const file = FP.node.path.join(FP.paths.data, 'diagnostico.txt');
+    try {
+      FP.node.fs.writeFileSync(file, text);
+      FP.log('diagnostico salvo em', file);
+      copyText(text);
+      FP.node.cp.spawn('notepad.exe', [file], { detached: true, stdio: 'ignore' }).unref();
+      status('Diagnóstico copiado e aberto no Bloco de Notas', 'ok');
+    } catch (e) {
+      status('Não consegui salvar o diagnóstico: ' + e.message, 'err');
+    }
+  });
+  function copyText(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    } catch (e) {}
+  }
 
   // ---------- atualizacao ----------
   let pending = null;

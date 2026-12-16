@@ -1,64 +1,134 @@
 // Testa as contas do host.jsx com um Premiere de mentira: node tests/host.test.js
-const fs=require('fs'),vm=require('vm');
-const src=fs.readFileSync(require('path').join(__dirname,'..','extension','jsx','host.jsx'),'utf8');
-function Time(){this.seconds=0}
-function prop(v,keys){ // keys: {sec:value}
-  return {v, k:keys||null,
-    isTimeVarying(){return !!this.k},
-    getKeys(){return Object.keys(this.k).map(s=>{const t=new Time();t.seconds=+s;return t})},
-    getValueAtKey(t){return this.k[t.seconds]},
-    setValueAtKey(t,v){this.k[t.seconds]=v},
-    getValueAtTime(t){ // linear interp
-      const ks=Object.keys(this.k).map(Number).sort((a,b)=>a-b);const s=t.seconds;
-      if(s<=ks[0])return this.k[ks[0]]; if(s>=ks[ks.length-1])return this.k[ks[ks.length-1]];
-      for(let i=0;i<ks.length-1;i++)if(s>=ks[i]&&s<=ks[i+1]){const a=this.k[ks[i]],b=this.k[ks[i+1]],f=(s-ks[i])/(ks[i+1]-ks[i]);
-        return Array.isArray(a)?[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]:a+(b-a)*f}},
-    getValue(){return this.v}, setValue(v){this.v=v}};
+const fs = require('fs'), vm = require('vm'), path = require('path');
+const src = fs.readFileSync(path.join(__dirname, '..', 'extension', 'jsx', 'host.jsx'), 'utf8');
+
+function Time() { this.seconds = 0; }
+let uiLog = [];
+// v: valor fixo; k: { segundos: valor } quando tem keyframes
+function prop(name, v, k) {
+  return {
+    displayName: name, v: v, k: k || null,
+    isTimeVarying() { return !!this.k; },
+    getKeys() { return Object.keys(this.k).map(Number).sort((a, b) => a - b).map(s => { const t = new Time(); t.seconds = s; return t; }); },
+    getValueAtKey(t) { return this.k[t.seconds]; },
+    setValueAtKey(t, v, ui) { this.k[t.seconds] = v; uiLog.push(!!ui); },
+    getValueAtTime(t) {
+      const ks = Object.keys(this.k).map(Number).sort((a, b) => a - b), s = t.seconds;
+      if (s <= ks[0]) return this.k[ks[0]];
+      if (s >= ks[ks.length - 1]) return this.k[ks[ks.length - 1]];
+      for (let i = 0; i < ks.length - 1; i++) if (s >= ks[i] && s <= ks[i + 1]) {
+        const a = this.k[ks[i]], b = this.k[ks[i + 1]], f = (s - ks[i]) / (ks[i + 1] - ks[i]);
+        return Array.isArray(a) ? [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f] : a + (b - a) * f;
+      }
+    },
+    getValue() { return this.k ? this.getValueAtTime({ seconds: 0 }) : this.v; },
+    setValue(v, ui) { this.v = v; uiLog.push(!!ui); },
+  };
 }
-function list(a){const o=a.slice();o.numItems=a.length;return o}
-function clip(o){
-  const m=o.m, props=list([prop(m.pos,m.posK),prop(m.scale,m.scaleK),prop(m.sw||m.scale),prop(m.uni!==false),prop(m.rot||0),prop(m.anc),prop(0),prop(m.cl||0),prop(m.ct||0),prop(m.cr||0),prop(m.cb||0)]);
-  const comps=[{matchName:'AE.ADBE Opacity',displayName:'Opacity',properties:list([prop(100)])},{matchName:'AE.ADBE Motion',displayName:'Motion',properties:props}];
-  let tprops=null;
-  if(o.t){const t=o.t;tprops=list([prop(t.anc),prop(t.pos),prop(true),prop(t.scale||100),prop(100),prop(0),prop(0),prop(t.rot||0)]);
-    comps.push({matchName:'AE.ADBE Geometry2',displayName:'Transform',properties:tprops});}
-  return {mediaType:'Video',components:list(comps),start:{seconds:0},end:{seconds:10},inPoint:{seconds:0},
-    projectItem:{getProjectMetadata(){return '<x:Column.Intrinsic.VideoInfo>'+o.w+' x '+o.h+' (1.0)</x>'}},m:props,t:tprops};
+function list(a) { const o = a.slice(); o.numItems = a.length; return o; }
+// o.m: motion { pos, anc, scale, rot, cl.. , posK, scaleK }; o.ts: [transform { anc, pos, scale, rot, posK, scaleK, ancK }]
+function clip(o) {
+  const m = o.m;
+  const mp = list([prop('Position', m.pos, m.posK), prop('Scale', m.scale, m.scaleK), prop('Scale Width', m.scale), prop('Uniform Scale', true),
+    prop('Rotation', m.rot || 0), prop('Anchor Point', m.anc, m.ancK), prop('Anti-flicker Filter', 0),
+    prop('Crop Left', m.cl || 0), prop('Crop Top', m.ct || 0), prop('Crop Right', m.cr || 0), prop('Crop Bottom', m.cb || 0)]);
+  const comps = [
+    { matchName: 'AE.ADBE Opacity', displayName: 'Opacity', properties: list([prop('Opacity', 100)]) },
+    { matchName: 'AE.ADBE Motion', displayName: 'Motion', properties: mp },
+    { matchName: 'AE.ADBE Turbulent Displace', displayName: 'Turbulent Displace (Tremidinha)', properties: list([prop('Amount', 50)]) },
+  ];
+  const tps = (o.ts || []).map((t, i) => {
+    const pr = list([prop('Anchor Point', t.anc, t.ancK), prop('Position', t.pos, t.posK), prop('Uniform Scale', true),
+      prop('Scale', t.scale || 100, t.scaleK), prop('Scale Width', 100), prop('Skew', 0), prop('Skew Axis', 0), prop('Rotation', t.rot || 0)]);
+    comps.push({ matchName: 'AE.ADBE Geometry2', displayName: 'Transform (Pop ' + i + ')', properties: pr });
+    return pr;
+  });
+  return {
+    name: 'img.jpg', mediaType: 'Video', components: list(comps), start: { seconds: 0 }, end: { seconds: 10 }, inPoint: { seconds: 0 },
+    projectItem: { getProjectMetadata() { return '<x:Column.Intrinsic.VideoInfo>' + o.w + ' x ' + o.h + ' (1.0)</x>'; } },
+    m: mp, t: tps,
+  };
 }
-let sel=[];
-const ctx={Time,Math,Number,String,isNaN,app:{version:'25',project:{activeSequence:{frameSizeHorizontal:1920,frameSizeVertical:1080,getSelection(){return sel},getPlayerPosition(){return {seconds:2}}}}}};
-vm.createContext(ctx);vm.runInContext(src,ctx);
-const run=s=>vm.runInContext(s,ctx);
-function bounds(c){return run('(function(){var l=da_selected(app.project.activeSequence);return da_bounds(da_state(l['+sel.indexOf(c)+'], da_timeFromSecs(2)));})()')}
-const near=(a,b)=>Math.abs(a-b)<1e-6;
-let fail=0;function eq(name,a,b){const ok=JSON.stringify(a,(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v)===JSON.stringify(b,(k,v)=>typeof v==='number'?Math.round(v*1000)/1000:v);console.log(ok?'ok  ':'FAIL',name,ok?'':JSON.stringify(a)+' vs '+JSON.stringify(b));if(!ok)fail++}
 
-// 1: 1000x500 image, scale 50, rot 30, crop left 10%
-let c=clip({w:1000,h:500,m:{pos:[0.3,0.4],anc:[0.5,0.5],scale:50,rot:30,cl:10}});sel=[c];
-let b0=bounds(c);
-console.log(run('da_anchor("0","0","1","1")'));
-eq('anchor TL keeps bounds',bounds(c),b0);
-eq('anchor now at content TL',[c.m[5].v[0]*1000,c.m[5].v[1]*500],[100,0]);
-console.log(run('da_align("left","seq")'));
-eq('align left x0=0',bounds(c).x0,0);
-run('da_align("bottom","seq")');eq('align bottom',bounds(c).y1,1080);
-run('da_align("hcenter","seq")');let bb=bounds(c);eq('hcenter',(bb.x0+bb.x1)/2,960);
-console.log(run('da_undo()'));bb=bounds(c);eq('undo restores',bb.y1,1080);
+let sel = [], playhead = 2;
+const ctx = {
+  Time, Math, Number, String, isNaN,
+  app: { version: '26.3', build: '1', project: { activeSequence: {
+    name: 'Seq', frameSizeHorizontal: 1920, frameSizeVertical: 1080,
+    getSelection() { return sel; }, getPlayerPosition() { return { seconds: playhead }; },
+  } } },
+};
+vm.createContext(ctx);
+vm.runInContext(src, ctx);
+const run = s => vm.runInContext(s, ctx);
+const bAt = (i, s, useT) => run('(function(){var l=da_selected(app.project.activeSequence);return da_bounds(da_state(l[' + i + '], da_timeFromSecs(' + s + '),' + (useT !== false) + '));})()');
 
-// 2: with Transform + keyframed position
-c=clip({w:1920,h:1080,m:{pos:[0.2,0.5],posK:{0:[0.2,0.5],5:[0.8,0.5]},anc:[0.5,0.5],scale:40,rot:-15},t:{anc:[0.5,0.5],pos:[0.6,0.4],scale:80,rot:10}});sel=[c];
-const bAt=s=>run('(function(){var l=da_selected(app.project.activeSequence);return da_bounds(da_state(l[0], da_timeFromSecs('+s+')));})()');
-const k0=bAt(0),k5=bAt(5),k2=bAt(2);
-console.log(run('da_anchor("1","1","1","1")'));
-eq('transform+keys bounds@0',bAt(0),k0);eq('bounds@5',bAt(5),k5);eq('bounds@2',bAt(2),k2);
-eq('transform anchor BR',[c.t[0].v[0],c.t[0].v[1]],[1,1]);
-run('da_align("top","seq")');eq('top@playhead',bAt(2).y0,0);eq('anim kept: dx between keys',bAt(5).x0-bAt(0).x0,k5.x0-k0.x0);
+let fail = 0;
+const r3 = x => JSON.stringify(x, (k, v) => typeof v === 'number' ? Math.round(v * 1000) / 1000 : v);
+function eq(name, a, b) {
+  const ok = r3(a) === r3(b);
+  console.log(ok ? 'ok  ' : 'FAIL', name, ok ? '' : r3(a) + ' vs ' + r3(b));
+  if (!ok) fail++;
+}
+function okRes(name, r) { const ok = String(r).indexOf('OK|') === 0; console.log(ok ? 'ok  ' : 'FAIL', name, r); if (!ok) fail++; }
 
-// 3: selection align two clips
-const a=clip({w:800,h:800,m:{pos:[0.2,0.3],anc:[0.5,0.5],scale:30}}),d=clip({w:800,h:800,m:{pos:[0.7,0.6],anc:[0.5,0.5],scale:20}});sel=[a,d];
-const ref=Math.min(bounds(a).x0,bounds(d).x0);
-console.log(run('da_align("left","sel")'));eq('sel left a',bounds(a).x0,ref);eq('sel left d',bounds(d).x0,ref);
-sel=[a];console.log(run('da_align("left","sel")'));
-// 4: alt (no compensation): anchor center->TL, image moves so TL at position
-c=clip({w:1000,h:1000,m:{pos:[0.5,0.5],anc:[0.5,0.5],scale:100}});sel=[c];run('da_anchor("0","0","0","1")');eq('alt: TL at pos',[bounds(c).x0,bounds(c).y0],[960,540]);
-process.exit(fail?1:0);
+// 1: imagem 1000x500, scale 50, rot 30, crop esquerdo 10%
+let c = clip({ w: 1000, h: 500, m: { pos: [0.3, 0.4], anc: [0.5, 0.5], scale: 50, rot: 30, cl: 10 } }); sel = [c];
+let b0 = bAt(0, 2);
+okRes('anchor TL', run('da_anchor("0","0","1","1")'));
+eq('anchor TL: imagem no mesmo lugar', bAt(0, 2), b0);
+eq('anchor no canto do conteudo (com crop)', [c.m[5].v[0] * 1000, c.m[5].v[1] * 500], [100, 0]);
+okRes('align left', run('da_align("left","seq","1")'));
+eq('esquerda x0=0', bAt(0, 2).x0, 0);
+run('da_align("bottom","seq","1")'); eq('base y1=1080', bAt(0, 2).y1, 1080);
+run('da_align("hcenter","seq","1")'); let bb = bAt(0, 2); eq('centro horizontal', (bb.x0 + bb.x1) / 2, 960);
+const before = r3(bAt(0, 2)); run('da_align("hcenter","seq","1")'); eq('apertar 2x nao muda', r3(bAt(0, 2)), before);
+run('da_align("center","seq","1")'); bb = bAt(0, 2); eq('shift: centro nos dois eixos', [(bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2], [960, 540]);
+okRes('desfazer', run('da_undo()')); bb = bAt(0, 2); eq('desfazer volta so o ultimo', (bb.x0 + bb.x1) / 2, 960); eq('desfazer: y antigo', bb.y1, 1080);
+
+// 2: pop in "assado": Transform com keyframe em todo frame (scale 0 -> 100 em 0,5 s, position fixa em todos)
+const F = 1 / 30, scaleK = {}, posK = {};
+for (let i = 0; i <= 30; i++) { const s = +(i * F).toFixed(6); scaleK[s] = Math.min(100, i * 100 / 15); posK[s] = [0.5, 0.5]; }
+c = clip({ w: 734, h: 983, m: { pos: [0.4, 0.55], anc: [0.5, 0.5], scale: 83 }, ts: [{ anc: [0.5, 0.5], pos: [0.5, 0.5], posK, scaleK }] }); sel = [c];
+playhead = 0; // agulha no comeco do pop (scale 0): nao pode atrapalhar
+const rest = bAt(0, 1);
+uiLog = [];
+okRes('pop in: anchor na base', run('da_anchor("0.5","1","1","1")'));
+eq('pop in: no fim a imagem esta onde estava', bAt(0, 1), rest);
+let mid = bAt(0, 0.25);
+eq('pop in: cresce a partir da base (y1 fixo)', mid.y1, rest.y1);
+eq('pop in: centro horizontal fixo', (mid.x0 + mid.x1) / 2, (rest.x0 + rest.x1) / 2);
+eq('so a ultima escrita redesenha', uiLog.filter(Boolean).length + '/' + (uiLog[uiLog.length - 1] ? 'ultima' : 'outra'), '1/ultima');
+okRes('pop in: anchor no canto sup. esquerdo', run('da_anchor("0","0","1","1")'));
+eq('pop in TL: fim no lugar', bAt(0, 1), rest);
+mid = bAt(0, 0.2); eq('pop in TL: cresce do canto', [mid.x0, mid.y0], [rest.x0, rest.y0]);
+
+// 3: dois Transforms, o pop no segundo
+c = clip({ w: 1920, h: 1080, m: { pos: [0.5, 0.5], anc: [0.5, 0.5], scale: 40, rot: -15 },
+  ts: [{ anc: [0.5, 0.5], pos: [0.6, 0.4], scale: 80, rot: 10 }, { anc: [0.5, 0.5], pos: [0.5, 0.5], scaleK: { 0: 0, 0.5: 100, 3: 100 } }] }); sel = [c];
+playhead = 2;
+const rest3 = bAt(0, 2);
+okRes('2 transforms: anchor na esquerda', run('da_anchor("0","0.5","1","1")'));
+eq('2 transforms: fim no lugar', bAt(0, 2), rest3);
+// durante o pop, o ponto do meio da borda esquerda fica parado
+const leftMid = s => run('(function(){var l=da_selected(app.project.activeSequence);var st=da_state(l[0], da_timeFromSecs(' + s + '),true);return da_toSeq(st,[0,540]);})()');
+eq('2 transforms: cresce a partir da esquerda', leftMid(0.2), leftMid(2));
+
+// 4: alinhar a selecao
+const a = clip({ w: 800, h: 800, m: { pos: [0.2, 0.3], anc: [0.5, 0.5], scale: 30 } });
+const d = clip({ w: 800, h: 800, m: { pos: [0.7, 0.6], anc: [0.5, 0.5], scale: 20 } }); sel = [a, d];
+const ref = Math.min(bAt(0, 2).x0, bAt(1, 2).x0);
+okRes('selecao left', run('da_align("left","sel","1")')); eq('selecao a', bAt(0, 2).x0, ref); eq('selecao d', bAt(1, 2).x0, ref);
+sel = [a]; eq('selecao com 1 clipe avisa', run('da_align("left","sel","1")').indexOf('ERR|'), 0);
+
+// 5: Alt (sem compensar): o canto vai para onde a Position esta
+c = clip({ w: 1000, h: 1000, m: { pos: [0.5, 0.5], anc: [0.5, 0.5], scale: 100 } }); sel = [c];
+run('da_anchor("0","0","0","1")'); eq('alt: canto na Position', [bAt(0, 2).x0, bAt(0, 2).y0], [960, 540]);
+
+// 6: diagnostico
+const dg = run('da_diag()');
+okRes('diagnostico', dg.split('\n')[0]);
+eq('diagnostico lista o Motion', /= MOTION/.test(dg), true);
+eq('resumo do Turbulent Displace nao avisa', run('da_info()'), 'OK|1|0|');
+
+process.exit(fail ? 1 : 0);

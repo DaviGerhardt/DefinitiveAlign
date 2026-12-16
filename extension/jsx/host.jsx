@@ -5,10 +5,12 @@
 // Coordenadas que o Premiere usa no script:
 //   Motion > Position .......... normalizada pelo quadro da SEQUENCIA (0.5,0.5 = centro)
 //   Motion > Anchor Point ...... normalizada pelo quadro do CLIPE (tamanho original da midia)
-//   Transform > Anchor/Position  normalizadas pelo quadro do CLIPE
+//   Transform > Anchor/Position  ver da_tUnits (unidade conferida pelo Diagnostico)
 // Aqui dentro tudo e convertido para pixels, calculado, e convertido de volta.
+//
+// Ordem de desenho: midia -> efeitos (Transform 1, Transform 2, ...) -> Motion -> sequencia.
 
-var DA_MOTION_NAMES = { "AE.ADBE Motion": 1, "Motion": 1, "Movimento": 1, "Movimiento": 1, "Bewegung": 1, "Mouvement": 1, "Movimento ": 1 };
+var DA_MOTION_NAMES = { "AE.ADBE Motion": 1, "Motion": 1, "Movimento": 1, "Movimiento": 1, "Bewegung": 1, "Mouvement": 1 };
 var DA_TRANSFORM_NAMES = { "AE.ADBE Geometry2": 1, "Transform": 1, "Transformar": 1, "Transformieren": 1, "Transformation": 1 };
 
 var DA_lastUndo = null;   // copia dos valores antes do ultimo clique
@@ -22,6 +24,9 @@ function da_ping() { return da_ok(app.version); }
 
 function da_q(s) { return '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ") + '"'; }
 
+// nome sem o sufixo do preset: "Transform (Pop In Normal)" -> "Transform"
+function da_baseName(n) { return String(n).replace(/\s*\(.*$/, ""); }
+
 function da_compName(c) {
     var n = "";
     try { if (c.matchName) n = String(c.matchName); } catch (e) {}
@@ -32,12 +37,13 @@ function da_compName(c) {
 
 function da_isMotion(c) {
     var n = da_compName(c);
-    return !!(DA_MOTION_NAMES[n.match] || DA_MOTION_NAMES[n.display]);
+    if (n.match) return !!DA_MOTION_NAMES[n.match] || /(^|\.)ADBE Motion$/.test(n.match);
+    return !!DA_MOTION_NAMES[da_baseName(n.display)];
 }
 function da_isTransform(c) {
     var n = da_compName(c);
-    if (n.match) return n.match === "AE.ADBE Geometry2";
-    return !!DA_TRANSFORM_NAMES[n.display];
+    if (n.match) return /(^|\.)ADBE Geometry2$/.test(n.match);
+    return !!DA_TRANSFORM_NAMES[da_baseName(n.display)];
 }
 
 function da_prop(comp, idx) {
@@ -147,7 +153,11 @@ function da_mediaSize(item, seqW, seqH) {
     return { w: seqW, h: seqH, guess: true };
 }
 
+
 // ---------------------------------------------------------------- clipes selecionados
+
+// Efeitos que mexem na imagem e que o plugin nao sabe calcular: so avisa
+var DA_WARN_RE = /Basic 3D|3D B.sico|Offset|Deslocamento de|Corner Pin|Fixa..o de canto|Mirror|Espelh|Motion Tile|Ladrilho|Crop|Cortar|Cortes|Zoom|Shake|Camera|C.mera|Warp|Distort|Lens|Lente|Spin|Rotate|Girar|Flip|Inverter/i;
 
 function da_seq() {
     var s = null;
@@ -166,12 +176,18 @@ function da_selected(seq) {
         var it = sel[i];
         if (!it) continue;
         try { if (String(it.mediaType) !== "Video") continue; } catch (e) { continue; }
-        var motion = null, transform = null;
+        var motion = null, transforms = [], warns = [];
         try {
             for (var c = 0; c < it.components.numItems; c++) {
                 var comp = it.components[c];
-                if (!motion && da_isMotion(comp)) motion = da_motionProps(comp);
-                else if (!transform && da_isTransform(comp)) transform = da_transformProps(comp);
+                if (!motion && da_isMotion(comp)) { motion = da_motionProps(comp); continue; }
+                if (da_isTransform(comp)) {
+                    var tp = da_transformProps(comp);
+                    if (tp) { tp.name = da_compName(comp).display; transforms.push(tp); }
+                    continue;
+                }
+                var nm = da_compName(comp);
+                if (DA_WARN_RE.test(da_baseName(nm.display)) || DA_WARN_RE.test(nm.match)) warns.push(da_baseName(nm.display));
             }
         } catch (e) {}
         if (!motion) {
@@ -185,7 +201,7 @@ function da_selected(seq) {
         }
         if (!motion) continue;
         out.push({
-            item: it, motion: motion, transform: transform,
+            item: it, motion: motion, transforms: transforms, warns: warns,
             media: da_mediaSize(it, seqW, seqH), seqW: seqW, seqH: seqH
         });
     }
@@ -203,55 +219,68 @@ function da_clipTime(seq, it) {
     return da_timeFromSecs(ph - st + inp);
 }
 
+// Unidade das coordenadas do Transform: o quadro da midia (W x H).
+// Se o Diagnostico mostrar outra coisa, e so trocar aqui.
+function da_tUnits(c) { return { w: c.media.w, h: c.media.h }; }
+
+// Transforms que entram na conta (o menu pode desligar)
+function da_activeTransforms(c, useT) { return useT ? c.transforms : []; }
+
 // ---------------------------------------------------------------- geometria (em pixels)
 
 function da_rotate(x, y, deg) {
-    var r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
-    return [x * c - y * s, x * s + y * c];
+    var r = deg * Math.PI / 180, cs = Math.cos(r), sn = Math.sin(r);
+    return [x * cs - y * sn, x * sn + y * cs];
 }
 
-// Estado geometrico de um clipe num instante t: tudo em pixels
-function da_state(c, t) {
+function da_scaleOf(p, pw, pu, t) {
+    var sc = da_num(p, t, 100);
+    var uni = da_bool(pu, t, true);
+    var sw = uni ? sc : da_num(pw, t, sc);
+    return [sw / 100, sc / 100];
+}
+
+// Estado geometrico de um clipe num instante t: tudo em pixels.
+// trs = Transforms em ordem; os que nao entram na conta ficam de fora (useT).
+function da_state(c, t, useT) {
     var m = c.motion, W = c.media.w, H = c.media.h;
     var mp = da_val(m.pos, t), ma = da_val(m.anchor, t);
-    var sc = da_num(m.scale, t, 100);
-    var uni = da_bool(m.uniform, t, true);
-    var sw = uni ? sc : da_num(m.scaleW, t, sc);
+    var ms = da_scaleOf(m.scale, m.scaleW, m.uniform, t);
     var st = {
         W: W, H: H,
         mPos: [mp[0] * c.seqW, mp[1] * c.seqH],
         mAnc: [ma[0] * W, ma[1] * H],
-        mSx: sw / 100, mSy: sc / 100,
+        mSx: ms[0], mSy: ms[1],
         mRot: da_num(m.rot, t, 0),
         crop: [da_num(m.cropL, t, 0) / 100, da_num(m.cropT, t, 0) / 100, da_num(m.cropR, t, 0) / 100, da_num(m.cropB, t, 0) / 100],
-        tr: null
+        trs: []
     };
-    if (c.transform) {
-        var tf = c.transform;
+    var u = da_tUnits(c), list = da_activeTransforms(c, useT !== false);
+    for (var i = 0; i < list.length; i++) {
+        var tf = list[i];
         var tp = da_val(tf.pos, t), ta = da_val(tf.anchor, t);
-        var tsc = da_num(tf.scale, t, 100);
-        var tuni = da_bool(tf.uniform, t, true);
-        var tsw = tuni ? tsc : da_num(tf.scaleW, t, tsc);
-        st.tr = {
-            pos: [tp[0] * W, tp[1] * H], anc: [ta[0] * W, ta[1] * H],
-            sx: tsw / 100, sy: tsc / 100, rot: da_num(tf.rot, t, 0)
-        };
+        var ts = da_scaleOf(tf.scale, tf.scaleW, tf.uniform, t);
+        st.trs.push({
+            pos: [tp[0] * u.w, tp[1] * u.h], anc: [ta[0] * u.w, ta[1] * u.h],
+            sx: ts[0], sy: ts[1], rot: da_num(tf.rot, t, 0)
+        });
     }
     return st;
 }
 
-// ponto da midia (px) -> depois do Transform (px da midia)
-function da_applyTransform(st, p) {
-    if (!st.tr) return [p[0], p[1]];
-    var tr = st.tr;
-    var v = da_rotate((p[0] - tr.anc[0]) * tr.sx, (p[1] - tr.anc[1]) * tr.sy, tr.rot);
-    return [tr.pos[0] + v[0], tr.pos[1] + v[1]];
+function da_applyOne(pos, anc, sx, sy, rot, p) {
+    var v = da_rotate((p[0] - anc[0]) * sx, (p[1] - anc[1]) * sy, rot);
+    return [pos[0] + v[0], pos[1] + v[1]];
 }
 
-// ponto depois do Transform -> sequencia (px)
-function da_applyMotion(st, p) {
-    var v = da_rotate((p[0] - st.mAnc[0]) * st.mSx, (p[1] - st.mAnc[1]) * st.mSy, st.mRot);
-    return [st.mPos[0] + v[0], st.mPos[1] + v[1]];
+// ponto da midia (px) -> sequencia (px), passando por todos os Transforms e pelo Motion
+function da_toSeq(st, p) {
+    var q = [p[0], p[1]];
+    for (var i = 0; i < st.trs.length; i++) {
+        var tr = st.trs[i];
+        q = da_applyOne(tr.pos, tr.anc, tr.sx, tr.sy, tr.rot, q);
+    }
+    return da_applyOne(st.mPos, st.mAnc, st.mSx, st.mSy, st.mRot, q);
 }
 
 // retangulo visivel da midia (com o crop do Motion), em px da midia
@@ -268,7 +297,7 @@ function da_bounds(st) {
     var pts = [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]];
     var b = { x0: 1e12, y0: 1e12, x1: -1e12, y1: -1e12 };
     for (var i = 0; i < 4; i++) {
-        var q = da_applyMotion(st, da_applyTransform(st, pts[i]));
+        var q = da_toSeq(st, pts[i]);
         if (q[0] < b.x0) b.x0 = q[0];
         if (q[0] > b.x1) b.x1 = q[0];
         if (q[1] < b.y0) b.y0 = q[1];
@@ -277,35 +306,82 @@ function da_bounds(st) {
     return b;
 }
 
-// Novo anchor/position para levar o anchor ao ponto (fx, fy) do conteudo (0..1),
-// sem a imagem sair do lugar (compensate) ou com o anchor "puxando" a imagem (sem compensar).
-// -> { mPos, mAnc, tPos, tAnc } em px
-function da_solveAnchor(st, fx, fy, compensate, useTransform) {
+// Quanto cada anchor/position tem que andar (px) para levar o anchor ao ponto (fx, fy) do
+// conteudo (0..1). Com compensate, a imagem fica onde esta no instante de st.
+// -> { trs: [{ dAnc, dPos }...], mAnc: d, mPos: d }
+function da_solveAnchor(st, fx, fy, compensate) {
     var r = da_contentRect(st);
     var p = [r.x0 + (r.x1 - r.x0) * fx, r.y0 + (r.y1 - r.y0) * fy];   // ponto alvo, px da midia
-    var res = { mPos: st.mPos, mAnc: st.mAnc, tPos: null, tAnc: null };
-    var pAfterT;   // onde o ponto alvo fica depois do Transform
-    if (st.tr && useTransform) {
-        var tr = st.tr;
-        res.tAnc = p;
-        if (compensate) {
-            var dv = da_rotate((p[0] - tr.anc[0]) * tr.sx, (p[1] - tr.anc[1]) * tr.sy, tr.rot);
-            res.tPos = [tr.pos[0] + dv[0], tr.pos[1] + dv[1]];
-        } else {
-            res.tPos = tr.pos;   // sem compensar: o ponto alvo vai para onde a Position esta
-        }
-        pAfterT = res.tPos;
-    } else {
-        pAfterT = da_applyTransform(st, p);
+    var res = { trs: [], mAnc: [0, 0], mPos: [0, 0] };
+    // p = onde o ponto alvo esta antes de cada etapa (ja com as etapas anteriores corrigidas)
+    for (var i = 0; i < st.trs.length; i++) {
+        var tr = st.trs[i];
+        var dAnc = [p[0] - tr.anc[0], p[1] - tr.anc[1]];
+        var dPos = [0, 0];
+        if (compensate) dPos = da_rotate(dAnc[0] * tr.sx, dAnc[1] * tr.sy, tr.rot);
+        res.trs.push({ dAnc: dAnc, dPos: dPos });
+        p = [tr.pos[0] + dPos[0], tr.pos[1] + dPos[1]];   // depois desta etapa o alvo cai na Position
     }
-    res.mAnc = pAfterT;
-    if (compensate) {
-        var mv = da_rotate((pAfterT[0] - st.mAnc[0]) * st.mSx, (pAfterT[1] - st.mAnc[1]) * st.mSy, st.mRot);
-        res.mPos = [st.mPos[0] + mv[0], st.mPos[1] + mv[1]];
-    } else {
-        res.mPos = st.mPos;
-    }
+    res.mAnc = [p[0] - st.mAnc[0], p[1] - st.mAnc[1]];
+    if (compensate) res.mPos = da_rotate(res.mAnc[0] * st.mSx, res.mAnc[1] * st.mSy, st.mRot);
     return res;
+}
+
+// Instante usado na compensacao: se alguma escala tem keyframes (pop in, pop out...), o
+// instante em que a imagem esta MAIOR (o tamanho "de verdade" dela); senao, a agulha.
+function da_refTime(seq, c, useT) {
+    var now = da_clipTime(seq, c.item);
+    var props = [c.motion.scale, c.motion.scaleW];
+    var trs = da_activeTransforms(c, useT);
+    for (var i = 0; i < trs.length; i++) { props.push(trs[i].scale); props.push(trs[i].scaleW); }
+    var cand = [];
+    for (var j = 0; j < props.length; j++) {
+        if (props[j] && da_isKeyed(props[j])) {
+            var ks = da_keys(props[j]);
+            for (var k = 0; k < ks.length; k++) cand.push(ks[k]);
+        }
+    }
+    if (!cand.length) return now;
+    var best = now, bestArea = da_area(da_state(c, now, useT));
+    for (var q = 0; q < cand.length; q++) {
+        var a = da_area(da_state(c, cand[q], useT));
+        if (a > bestArea + 1e-9) { bestArea = a; best = cand[q]; }
+    }
+    return best;
+}
+
+function da_area(st) {
+    var a = Math.abs(st.mSx * st.mSy);
+    for (var i = 0; i < st.trs.length; i++) a *= Math.abs(st.trs[i].sx * st.trs[i].sy);
+    return a;
+}
+
+// ---------------------------------------------------------------- escrita
+// Tudo vira uma lista de escritas, feitas no fim de uma vez; so a ultima pede para o Premiere
+// redesenhar (sem isso ele mostra 1 frame com o anchor novo e a Position antiga).
+
+// Soma (dx, dy) px a um ponto: com keyframes, em todos eles (a animacao anda junta).
+function da_queueShift(writes, p, dx, dy, w, h) {
+    if (!p || (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9)) return;
+    var nx = dx / w, ny = dy / h;
+    if (da_isKeyed(p)) {
+        var ks = da_keys(p);
+        for (var i = 0; i < ks.length; i++) {
+            var v = p.getValueAtKey(ks[i]);
+            writes.push({ p: p, t: ks[i], v: [Number(v[0]) + nx, Number(v[1]) + ny] });
+        }
+    } else {
+        var v2 = p.getValue();
+        writes.push({ p: p, t: null, v: [Number(v2[0]) + nx, Number(v2[1]) + ny] });
+    }
+}
+
+function da_flush(writes) {
+    for (var i = 0; i < writes.length; i++) {
+        var w = writes[i], ui = (i === writes.length - 1);
+        if (w.t) w.p.setValueAtKey(w.t, w.v, ui);
+        else w.p.setValue(w.v, ui);
+    }
 }
 
 // ---------------------------------------------------------------- desfazer
@@ -322,13 +398,15 @@ function da_snapProp(p) {
     return s;
 }
 
-function da_restoreProp(s) {
-    if (!s || !s.p) return;
-    if (s.keyed) {
-        for (var i = 0; i < s.keys.length; i++) s.p.setValueAtKey(s.keys[i].t, s.keys[i].v, i === s.keys.length - 1);
-    } else {
-        s.p.setValue(s.value, true);
+function da_restore(snap) {
+    var writes = [];
+    for (var i = 0; i < snap.length; i++) {
+        var s = snap[i];
+        if (!s || !s.p) continue;
+        if (s.keyed) for (var k = 0; k < s.keys.length; k++) writes.push({ p: s.p, t: s.keys[k].t, v: s.keys[k].v });
+        else writes.push({ p: s.p, t: null, v: s.value });
     }
+    da_flush(writes);
 }
 
 function da_snapshot(list) {
@@ -337,9 +415,9 @@ function da_snapshot(list) {
         var c = list[i];
         snap.push(da_snapProp(c.motion.pos));
         snap.push(da_snapProp(c.motion.anchor));
-        if (c.transform) {
-            snap.push(da_snapProp(c.transform.pos));
-            snap.push(da_snapProp(c.transform.anchor));
+        for (var k = 0; k < c.transforms.length; k++) {
+            snap.push(da_snapProp(c.transforms[k].pos));
+            snap.push(da_snapProp(c.transforms[k].anchor));
         }
     }
     return snap;
@@ -348,7 +426,7 @@ function da_snapshot(list) {
 function da_undo() {
     if (!DA_lastUndo) return da_err("Nada para desfazer");
     try {
-        for (var i = 0; i < DA_lastUndo.snap.length; i++) da_restoreProp(DA_lastUndo.snap[i]);
+        da_restore(DA_lastUndo.snap);
     } catch (e) {
         DA_lastUndo = null;
         return da_err("Nao deu para desfazer: " + e);
@@ -360,22 +438,17 @@ function da_undo() {
 
 function da_canUndo() { return da_ok(DA_lastUndo ? DA_lastUndo.label : ""); }
 
-// ---------------------------------------------------------------- escrita
-
-function da_norm(px, w, h) { return [px[0] / w, px[1] / h]; }
-
-// Escreve um ponto: se a propriedade tem keyframes, ajusta cada um com fn(t) -> [x,y] px;
-// se nao tem, um valor so, calculado na agulha.
-function da_writePoint(p, keyed, keyFn, staticPx, w, h) {
-    if (!p) return;
-    if (keyed) {
-        var ks = da_keys(p);
-        for (var i = 0; i < ks.length; i++) {
-            p.setValueAtKey(ks[i], da_norm(keyFn(ks[i]), w, h), i === ks.length - 1);
+// resposta: clipes | clipes com tamanho aproximado | efeitos que podem atrapalhar (separados por ;)
+function da_summary(list) {
+    var g = 0, w = [], seen = {};
+    for (var i = 0; i < list.length; i++) {
+        if (list[i].media.guess) g++;
+        for (var k = 0; k < list[i].warns.length; k++) {
+            var n = list[i].warns[k];
+            if (!seen[n]) { seen[n] = 1; w.push(n); }
         }
-    } else {
-        p.setValue(da_norm(staticPx, w, h), true);
     }
+    return list.length + "|" + g + "|" + w.join(";").replace(/\|/g, "/");
 }
 
 // ---------------------------------------------------------------- anchor point
@@ -388,83 +461,48 @@ function da_anchor(fx, fy, compensate, useTransform) {
     if (!list.length) return da_err("Nenhum clipe de video selecionado");
     fx = Number(fx); fy = Number(fy);
     var comp = compensate !== "0", useT = useTransform !== "0";
-    var snap;
-    try { snap = da_snapshot(list); } catch (e) { return da_err("Nao consegui ler os clipes: " + e); }
-
-    var done = 0, guessed = 0;
+    var snap, writes = [];
     try {
+        snap = da_snapshot(list);
         for (var i = 0; i < list.length; i++) {
             var c = list[i];
-            var now = da_clipTime(seq, c.item);
-            var stNow = da_state(c, now);
-            var solved = da_solveAnchor(stNow, fx, fy, comp, useT);
-            if (c.media.guess) guessed++;
-
-            var W = c.media.w, H = c.media.h;
-            var hasT = c.transform && useT;
-
-            // Transform primeiro (o Motion depende do resultado dele)
-            if (hasT) {
-                var tf = c.transform;
-                var tAncKeyed = da_isKeyed(tf.anchor), tPosKeyed = da_isKeyed(tf.pos);
-                // antes de escrever, guarda as solucoes de cada keyframe (os valores mudam ao escrever)
-                var tAncMap = da_solveAtKeys(c, tf.anchor, tAncKeyed, fx, fy, comp, useT, "tAnc");
-                var tPosMap = da_solveAtKeys(c, tf.pos, tPosKeyed, fx, fy, comp, useT, "tPos");
-                var mAncMap = da_solveAtKeys(c, c.motion.anchor, da_isKeyed(c.motion.anchor), fx, fy, comp, useT, "mAnc");
-                var mPosMap = da_solveAtKeys(c, c.motion.pos, da_isKeyed(c.motion.pos), fx, fy, comp, useT, "mPos");
-                da_writePoint(tf.anchor, tAncKeyed, tAncMap, solved.tAnc, W, H);
-                da_writePoint(tf.pos, tPosKeyed, tPosMap, solved.tPos, W, H);
-                da_writePoint(c.motion.anchor, da_isKeyed(c.motion.anchor), mAncMap, solved.mAnc, W, H);
-                da_writePoint(c.motion.pos, da_isKeyed(c.motion.pos), mPosMap, solved.mPos, c.seqW, c.seqH);
-            } else {
-                var mAncMap2 = da_solveAtKeys(c, c.motion.anchor, da_isKeyed(c.motion.anchor), fx, fy, comp, useT, "mAnc");
-                var mPosMap2 = da_solveAtKeys(c, c.motion.pos, da_isKeyed(c.motion.pos), fx, fy, comp, useT, "mPos");
-                da_writePoint(c.motion.anchor, da_isKeyed(c.motion.anchor), mAncMap2, solved.mAnc, W, H);
-                da_writePoint(c.motion.pos, da_isKeyed(c.motion.pos), mPosMap2, solved.mPos, c.seqW, c.seqH);
+            var st = da_state(c, da_refTime(seq, c, useT), useT);
+            var d = da_solveAnchor(st, fx, fy, comp);
+            var u = da_tUnits(c), trs = da_activeTransforms(c, useT);
+            for (var k = 0; k < trs.length; k++) {
+                da_queueShift(writes, trs[k].anchor, d.trs[k].dAnc[0], d.trs[k].dAnc[1], u.w, u.h);
+                da_queueShift(writes, trs[k].pos, d.trs[k].dPos[0], d.trs[k].dPos[1], u.w, u.h);
             }
-            done++;
+            da_queueShift(writes, c.motion.anchor, d.mAnc[0], d.mAnc[1], c.media.w, c.media.h);
+            da_queueShift(writes, c.motion.pos, d.mPos[0], d.mPos[1], c.seqW, c.seqH);
         }
     } catch (e) {
-        try { for (var r = 0; r < snap.length; r++) da_restoreProp(snap[r]); } catch (x) {}
-        return da_err("Algo deu errado e eu voltei como estava: " + e);
+        return da_err("Nao consegui ler os clipes: " + e);
+    }
+    try {
+        da_flush(writes);
+    } catch (e2) {
+        try { da_restore(snap); } catch (x) {}
+        return da_err("Algo deu errado e eu voltei como estava: " + e2);
     }
     DA_lastUndo = { snap: snap, label: "anchor" };
-    return da_ok(done + "|" + guessed);
-}
-
-// Calcula a solucao em cada keyframe de uma propriedade ANTES de escrever qualquer coisa.
-// Devolve uma funcao t -> px (procura pelo tempo do keyframe).
-function da_solveAtKeys(c, p, keyed, fx, fy, comp, useT, field) {
-    var table = [];
-    if (keyed) {
-        var ks = da_keys(p);
-        for (var i = 0; i < ks.length; i++) {
-            var st = da_state(c, ks[i]);
-            table.push({ s: da_secs(ks[i]), v: da_solveAnchor(st, fx, fy, comp, useT)[field] });
-        }
-    }
-    return function (t) {
-        var s = da_secs(t);
-        for (var j = 0; j < table.length; j++) if (Math.abs(table[j].s - s) < 1e-6) return table[j].v;
-        return table.length ? table[0].v : [0, 0];
-    };
+    return da_ok(da_summary(list));
 }
 
 // ---------------------------------------------------------------- align
 
-// side: left | hcenter | right | top | vcenter | bottom ; target: seq | sel
-function da_align(side, target) {
+// side: left | hcenter | right | top | vcenter | bottom | center ; target: seq | sel
+function da_align(side, target, useTransform) {
     var seq = da_seq();
     if (!seq) return da_err("Abra uma sequencia");
     var list = da_selected(seq);
     if (!list.length) return da_err("Nenhum clipe de video selecionado");
     if (target === "sel" && list.length < 2) return da_err("Selecione 2 ou mais clipes para alinhar a selecao");
+    var useT = useTransform !== "0";
 
-    var boxes = [], guessed = 0;
+    var boxes = [];
     for (var i = 0; i < list.length; i++) {
-        var c = list[i];
-        boxes.push(da_bounds(da_state(c, da_clipTime(seq, c.item))));
-        if (c.media.guess) guessed++;
+        boxes.push(da_bounds(da_state(list[i], da_clipTime(seq, list[i].item), useT)));
     }
 
     var ref;
@@ -478,53 +516,109 @@ function da_align(side, target) {
         ref = { x0: 0, y0: 0, x1: list[0].seqW, y1: list[0].seqH };
     }
 
-    var snap;
-    try { snap = da_snapshot(list); } catch (e) { return da_err("Nao consegui ler os clipes: " + e); }
-
+    var snap, writes = [];
     try {
+        snap = da_snapshot(list);
         for (var k = 0; k < list.length; k++) {
             var cl = list[k], bx = boxes[k];
             var dx = 0, dy = 0;
+            var cx = (ref.x0 + ref.x1) / 2 - (bx.x0 + bx.x1) / 2, cy = (ref.y0 + ref.y1) / 2 - (bx.y0 + bx.y1) / 2;
             if (side === "left") dx = ref.x0 - bx.x0;
             else if (side === "right") dx = ref.x1 - bx.x1;
-            else if (side === "hcenter") dx = (ref.x0 + ref.x1) / 2 - (bx.x0 + bx.x1) / 2;
+            else if (side === "hcenter") dx = cx;
             else if (side === "top") dy = ref.y0 - bx.y0;
             else if (side === "bottom") dy = ref.y1 - bx.y1;
-            else if (side === "vcenter") dy = (ref.y0 + ref.y1) / 2 - (bx.y0 + bx.y1) / 2;
+            else if (side === "vcenter") dy = cy;
+            else if (side === "center") { dx = cx; dy = cy; }
             else return da_err("Alinhamento desconhecido: " + side);
-            if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) continue;
-            da_shiftPosition(cl, dx, dy);
+            da_queueShift(writes, cl.motion.pos, dx, dy, cl.seqW, cl.seqH);
         }
     } catch (e) {
-        try { for (var r = 0; r < snap.length; r++) da_restoreProp(snap[r]); } catch (x) {}
-        return da_err("Algo deu errado e eu voltei como estava: " + e);
+        return da_err("Nao consegui ler os clipes: " + e);
+    }
+    try {
+        da_flush(writes);
+    } catch (e2) {
+        try { da_restore(snap); } catch (x) {}
+        return da_err("Algo deu errado e eu voltei como estava: " + e2);
     }
     DA_lastUndo = { snap: snap, label: "align" };
-    return da_ok(list.length + "|" + guessed);
-}
-
-// Move o clipe dx,dy px na sequencia: todos os keyframes de Position andam juntos
-function da_shiftPosition(c, dx, dy) {
-    var p = c.motion.pos, nx = dx / c.seqW, ny = dy / c.seqH;
-    if (da_isKeyed(p)) {
-        var ks = da_keys(p), vals = [];
-        for (var i = 0; i < ks.length; i++) vals.push(p.getValueAtKey(ks[i]));
-        for (var j = 0; j < ks.length; j++) {
-            p.setValueAtKey(ks[j], [Number(vals[j][0]) + nx, Number(vals[j][1]) + ny], j === ks.length - 1);
-        }
-    } else {
-        var v = p.getValue();
-        p.setValue([Number(v[0]) + nx, Number(v[1]) + ny], true);
-    }
+    return da_ok(da_summary(list));
 }
 
 // ---------------------------------------------------------------- info para o painel
 
 function da_info() {
     var seq = da_seq();
-    if (!seq) return da_ok("0|0");
-    var list = da_selected(seq);
-    var g = 0;
-    for (var i = 0; i < list.length; i++) if (list[i].media.guess) g++;
-    return da_ok(list.length + "|" + g);
+    if (!seq) return da_ok("0|0|");
+    return da_ok(da_summary(da_selected(seq)));
+}
+
+// ---------------------------------------------------------------- diagnostico
+// Texto com tudo o que o script le dos clipes selecionados, para conferir as unidades.
+
+function da_fmt(v) {
+    if (v === null || v === undefined) return String(v);
+    if (typeof v === "object" && v.length !== undefined) {
+        var a = [];
+        for (var i = 0; i < v.length; i++) a.push(da_fmt(v[i]));
+        return "[" + a.join(", ") + "]";
+    }
+    if (typeof v === "number") return String(Math.round(v * 1000000) / 1000000);
+    return String(v);
+}
+
+function da_diag() {
+    var L = [];
+    L.push("DefinitiveAlign - diagnostico");
+    try { L.push("Premiere " + app.version + " (build " + app.build + ")"); } catch (e) { L.push("Premiere ?"); }
+    var seq = da_seq();
+    if (!seq) return da_ok(L.join("\n") + "\nSem sequencia ativa");
+    L.push("Sequencia: " + seq.name + "  " + seq.frameSizeHorizontal + " x " + seq.frameSizeVertical);
+    try { L.push("Agulha: " + seq.getPlayerPosition().seconds + " s"); } catch (e) {}
+    var sel = null;
+    try { sel = seq.getSelection(); } catch (e) {}
+    if (!sel || !sel.length) return da_ok(L.join("\n") + "\nNenhum clipe selecionado");
+    var seqW = Number(seq.frameSizeHorizontal), seqH = Number(seq.frameSizeVertical);
+    for (var i = 0; i < sel.length; i++) {
+        var it = sel[i];
+        L.push("");
+        try { L.push("== Clipe " + (i + 1) + ": " + it.name + "  (" + it.mediaType + ")"); } catch (e) { L.push("== Clipe " + (i + 1)); }
+        try { if (String(it.mediaType) !== "Video") continue; } catch (e) { continue; }
+        try {
+            L.push("inicio " + it.start.seconds + " s, fim " + it.end.seconds + " s, inPoint " + it.inPoint.seconds + " s");
+        } catch (e) {}
+        var ms = da_mediaSize(it, seqW, seqH);
+        L.push("tamanho da midia usado: " + ms.w + " x " + ms.h + (ms.guess ? " (CHUTE: tamanho da sequencia)" : ""));
+        try {
+            var md = String(it.projectItem.getProjectMetadata());
+            var m = md.match(/VideoInfo>([^<]*)</);
+            L.push("VideoInfo: " + (m ? m[1] : "(nao achei)"));
+        } catch (e) { L.push("VideoInfo: erro " + e); }
+        try {
+            for (var c = 0; c < it.components.numItems; c++) {
+                var comp = it.components[c];
+                var nm = da_compName(comp);
+                L.push("-- efeito " + c + ": " + nm.display + "  [" + nm.match + "]" +
+                    (da_isMotion(comp) ? "  = MOTION" : "") + (da_isTransform(comp) ? "  = TRANSFORM" : ""));
+                for (var p = 0; p < comp.properties.numItems; p++) {
+                    var pr = comp.properties[p];
+                    var line = "   " + p + " " + pr.displayName + " = ";
+                    try { line += da_fmt(pr.getValue()); } catch (e) { line += "(sem valor)"; }
+                    if (da_isKeyed(pr)) {
+                        var ks = da_keys(pr);
+                        line += "  | " + ks.length + " keyframes";
+                        if (ks.length) {
+                            try {
+                                line += ", 1o em " + da_fmt(ks[0].seconds) + " s = " + da_fmt(pr.getValueAtKey(ks[0]));
+                                line += ", ultimo em " + da_fmt(ks[ks.length - 1].seconds) + " s = " + da_fmt(pr.getValueAtKey(ks[ks.length - 1]));
+                            } catch (e) {}
+                        }
+                    }
+                    L.push(line);
+                }
+            }
+        } catch (e) { L.push("erro lendo efeitos: " + e); }
+    }
+    return da_ok(L.join("\n"));
 }
