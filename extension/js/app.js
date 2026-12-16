@@ -10,17 +10,30 @@
   let msgTimer = null;
   function status(text, kind, sticky) {
     $('msg').textContent = text;
+    $('msg').title = '';
     $('msg').className = 'msg' + (kind === 'err' ? ' err' : '');
     $('dot').className = 'dot' + (kind ? ' ' + kind : '');
     clearTimeout(msgTimer);
     if (!sticky) msgTimer = setTimeout(refreshInfo, kind === 'warn' ? 8000 : 4000);
+  }
+  // Transform abaixo de efeitos que desenham fora da imagem (Drop Shadow, Turbulent Displace...):
+  // a conta erra e a imagem pula. O script nao muda a ordem dos efeitos: pede para a pessoa.
+  function orderWarn(parts, sticky) {
+    const above = (parts[3] || '').split(';').filter(Boolean);
+    if (!above.length) return false;
+    status('Coloque o Transform em 1º na lista de efeitos', 'warn', sticky);
+    $('msg').title = 'O Transform está abaixo de: ' + above.join(', ') + '. Assim o Premiere desenha o Transform ' +
+      'numa tela maior e a imagem pode pular. Arraste o Transform para o topo dos efeitos no Effect Controls.';
+    return true;
   }
   function plural(n, a, b) { return n + ' ' + (n === 1 ? a : b); }
 
   async function refreshInfo() {
     const r = await FP.host('da_info');
     if (!r.ok) { status('Abra uma sequência no Premiere', '', true); return; }
-    const n = Number(r.value.split('|')[0]) || 0;
+    const parts = r.value.split('|');
+    const n = Number(parts[0]) || 0;
+    if (n && orderWarn(parts, true)) return;
     if (n) status(plural(n, 'clipe selecionado', 'clipes selecionados'), 'info', true);
     else status('Selecione um clipe na timeline', '', true);
   }
@@ -46,6 +59,9 @@
         const n = Number(parts[0]) || 0, guessed = Number(parts[1]) || 0;
         const warns = (parts[2] || '').split(';').filter(Boolean);
         let t = okText + ' · ' + plural(n, 'clipe', 'clipes');
+        markLast(container, btn);
+        FP.log(fn, args.join(','), '->', r.value);
+        if (orderWarn(parts, false)) return;
         if (warns.length) {
           // efeito que mexe na imagem e o plugin nao sabe calcular
           status(warns.join(', ') + ' pode deslocar · ' + plural(n, 'clipe', 'clipes'), 'warn');
@@ -55,8 +71,6 @@
           status(t, 'ok');
           $('msg').title = '';
         }
-        markLast(container, btn);
-        FP.log(fn, args.join(','), '->', r.value);
       } else {
         status(r.error, 'err');
         FP.log(fn, args.join(','), 'ERRO', r.error);

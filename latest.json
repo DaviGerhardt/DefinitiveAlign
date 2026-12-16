@@ -1,4 +1,4 @@
 {
-  "version": "1.0.1",
-  "notes": "Anchor point com animacao (pop in, pop out): agora a animacao sai do ponto escolhido. Os keyframes andam todos juntos e a imagem fica no lugar no tamanho final dela, nao importa onde esta a agulha. Funciona com varios efeitos Transform empilhados (presets). Sem a piscada de 1 frame ao mover o anchor. Shift + clique em centralizar: centraliza nos dois eixos. Aviso no rodape quando um efeito pode deslocar o resultado. Novo no menu: Diagnostico."
+  "version": "1.0.2",
+  "notes": "Aviso no rodape quando o Transform esta abaixo de efeitos como Drop Shadow ou Turbulent Displace (nesse caso a imagem pula): coloque o Transform em 1o na lista de efeitos. Varios Transforms empilhados agora sao calculados na ordem certa do Effect Controls. O Diagnostico mostra a ordem dos efeitos."
 }

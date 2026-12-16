@@ -29,6 +29,7 @@ Leva em conta Scale, Scale Width, Rotation e o Crop do Motion. O tamanho do clip
 - **Legendas da trilha de Captions** não aparecem para scripts: o Premiere não deixa ler nem mover.
 - **Textos e gráficos (Essential Graphics, MOGRT)**: o Premiere não informa o tamanho da caixa de texto, então eles são tratados como um quadro do tamanho da sequência. O rodapé avisa "tamanho aproximado".
 - **Skew** do Transform e "Escalar para o tamanho do quadro" não entram na conta.
+- **Transform abaixo de Drop Shadow, Turbulent Displace e afins**: esses efeitos desenham fora da imagem e o Premiere desenha o Transform numa tela maior, então a imagem pula. Deixe o **Transform em 1º na lista de efeitos** (o rodapé avisa). Efeitos de cor (Lumetri etc.) acima dele não atrapalham.
 - Efeitos que mexem na imagem e o plugin não sabe calcular (Basic 3D, Offset, Corner Pin, Crop, Mirror, zoom/shake de terceiros...): o rodapé avisa em amarelo.
 
 ## Atualizações

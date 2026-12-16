@@ -32,17 +32,19 @@ function clip(o) {
   const mp = list([prop('Position', m.pos, m.posK), prop('Scale', m.scale, m.scaleK), prop('Scale Width', m.scale), prop('Uniform Scale', true),
     prop('Rotation', m.rot || 0), prop('Anchor Point', m.anc, m.ancK), prop('Anti-flicker Filter', 0),
     prop('Crop Left', m.cl || 0), prop('Crop Top', m.ct || 0), prop('Crop Right', m.cr || 0), prop('Crop Bottom', m.cb || 0)]);
+  // Efeitos na ordem do Effect Controls (de cima para baixo). o.ui: lista de 'T0', 'T1', ...,
+  // 'Turbulent Displace', 'Drop Shadow'... (padrao: os Transforms e depois o Turbulent Displace)
+  const ui = o.ui || (o.ts || []).map((t, i) => 'T' + i).concat(['Turbulent Displace']);
+  const tps = (o.ts || []).map((t) => list([prop('Anchor Point', t.anc, t.ancK), prop('Position', t.pos, t.posK), prop('Uniform Scale', true),
+      prop('Scale', t.scale || 100, t.scaleK), prop('Scale Width', 100), prop('Skew', 0), prop('Skew Axis', 0), prop('Rotation', t.rot || 0)]));
+  const effects = ui.map(n => /^T\d+$/.test(n)
+    ? { matchName: 'AE.ADBE Geometry2', displayName: 'Transform', properties: tps[+n.slice(1)] }
+    : { matchName: 'AE.ADBE ' + n, displayName: n + ' (Preset)', properties: list([prop('Amount', 50)]) });
+  // como o Premiere 26 lista: Opacity, Motion e os efeitos de baixo para cima
   const comps = [
     { matchName: 'AE.ADBE Opacity', displayName: 'Opacity', properties: list([prop('Opacity', 100)]) },
     { matchName: 'AE.ADBE Motion', displayName: 'Motion', properties: mp },
-    { matchName: 'AE.ADBE Turbulent Displace', displayName: 'Turbulent Displace (Tremidinha)', properties: list([prop('Amount', 50)]) },
-  ];
-  const tps = (o.ts || []).map((t, i) => {
-    const pr = list([prop('Anchor Point', t.anc, t.ancK), prop('Position', t.pos, t.posK), prop('Uniform Scale', true),
-      prop('Scale', t.scale || 100, t.scaleK), prop('Scale Width', 100), prop('Skew', 0), prop('Skew Axis', 0), prop('Rotation', t.rot || 0)]);
-    comps.push({ matchName: 'AE.ADBE Geometry2', displayName: 'Transform (Pop ' + i + ')', properties: pr });
-    return pr;
-  });
+  ].concat(effects.slice().reverse());
   return {
     name: 'img.jpg', mediaType: 'Video', components: list(comps), start: { seconds: 0 }, end: { seconds: 10 }, inPoint: { seconds: 0 },
     projectItem: { getProjectMetadata() { return '<x:Column.Intrinsic.VideoInfo>' + o.w + ' x ' + o.h + ' (1.0)</x>'; } },
@@ -129,6 +131,17 @@ run('da_anchor("0","0","0","1")'); eq('alt: canto na Position', [bAt(0, 2).x0, b
 const dg = run('da_diag()');
 okRes('diagnostico', dg.split('\n')[0]);
 eq('diagnostico lista o Motion', /= MOTION/.test(dg), true);
-eq('resumo do Turbulent Displace nao avisa', run('da_info()'), 'OK|1|0|');
+eq('resumo do Turbulent Displace nao avisa', run('da_info()'), 'OK|1|0||');
+
+// 7: Transform abaixo do Drop Shadow e do Turbulent Displace (como no print): avisa
+c = clip({ w: 735, h: 669, m: { pos: [0.5, 0.5], anc: [0.5, 0.5], scale: 100 }, ts: [{ anc: [0.5, 0.5], pos: [0.5, 0.5] }],
+  ui: ['Turbulent Displace', 'Drop Shadow', 'T0'] }); sel = [c];
+eq('Transform por ultimo: avisa', run('da_info()'), 'OK|1|0||Turbulent Displace;Drop Shadow');
+c = clip({ w: 735, h: 669, m: { pos: [0.5, 0.5], anc: [0.5, 0.5], scale: 100 }, ts: [{ anc: [0.5, 0.5], pos: [0.5, 0.5] }],
+  ui: ['T0', 'Turbulent Displace', 'Drop Shadow'] }); sel = [c];
+eq('Transform em primeiro: nao avisa', run('da_info()'), 'OK|1|0||');
+c = clip({ w: 735, h: 669, m: { pos: [0.5, 0.5], anc: [0.5, 0.5], scale: 100 }, ts: [{ anc: [0.5, 0.5], pos: [0.5, 0.5] }],
+  ui: ['Lumetri Color', 'T0'] }); sel = [c];
+eq('Lumetri acima do Transform: nao avisa', run('da_info()'), 'OK|1|0||');
 
 process.exit(fail ? 1 : 0);

@@ -8,7 +8,10 @@
 //   Transform > Anchor/Position  ver da_tUnits (unidade conferida pelo Diagnostico)
 // Aqui dentro tudo e convertido para pixels, calculado, e convertido de volta.
 //
-// Ordem de desenho: midia -> efeitos (Transform 1, Transform 2, ...) -> Motion -> sequencia.
+// Ordem de desenho: midia -> efeitos, de cima para baixo no Effect Controls -> Motion -> sequencia.
+// Efeitos que desenham fora da imagem (Drop Shadow, Turbulent Displace...) ACIMA de um Transform
+// fazem o Premiere aumentar a tela interna do clipe, e a conta do Transform erra: o painel avisa
+// para colocar o Transform em primeiro.
 
 var DA_MOTION_NAMES = { "AE.ADBE Motion": 1, "Motion": 1, "Movimento": 1, "Movimiento": 1, "Bewegung": 1, "Mouvement": 1 };
 var DA_TRANSFORM_NAMES = { "AE.ADBE Geometry2": 1, "Transform": 1, "Transformar": 1, "Transformieren": 1, "Transformation": 1 };
@@ -156,6 +159,21 @@ function da_mediaSize(item, seqW, seqH) {
 
 // ---------------------------------------------------------------- clipes selecionados
 
+// Efeitos de cor e afins: nao mudam o tamanho da imagem, podem ficar acima do Transform
+var DA_SAFE_RE = /Lumetri|Color|Colour|Cor\b|Cores|Brightness|Brilho|Contrast|Tint|Matiz|Levels|N.veis|Curve|Curva|Hue|Saturation|Satura|Exposure|Exposi..o|Gamma|Gama|Invert|Black|White|Tritone|Equalize|Equalizar|Proc Amp|LUT|Opacity|Opacidade|Time Remap|Remapea/i;
+
+function da_isOpacity(c) {
+    var n = da_compName(c);
+    if (n.match) return /(^|\.)ADBE Opacity$/.test(n.match);
+    return /^(Opacity|Opacidade|Opacidad|Deckkraft|Opacit.)$/.test(da_baseName(n.display));
+}
+// outros efeitos fixos do clipe (Time Remapping)
+function da_isFixed(c) {
+    var n = da_compName(c);
+    return /Time Remap/i.test(n.match) || /^(Time Remapping|Remapeamento de tempo)$/i.test(da_baseName(n.display));
+}
+function da_indexOf(arr, v) { for (var i = 0; i < arr.length; i++) if (arr[i] === v) return i; return -1; }
+
 // Efeitos que mexem na imagem e que o plugin nao sabe calcular: so avisa
 var DA_WARN_RE = /Basic 3D|3D B.sico|Offset|Deslocamento de|Corner Pin|Fixa..o de canto|Mirror|Espelh|Motion Tile|Ladrilho|Crop|Cortar|Cortes|Zoom|Shake|Camera|C.mera|Warp|Distort|Lens|Lente|Spin|Rotate|Girar|Flip|Inverter/i;
 
@@ -176,18 +194,34 @@ function da_selected(seq) {
         var it = sel[i];
         if (!it) continue;
         try { if (String(it.mediaType) !== "Video") continue; } catch (e) { continue; }
-        var motion = null, transforms = [], warns = [];
+        var motion = null, transforms = [], warns = [], above = [];
         try {
+            // O script lista os efeitos na ordem contraria a do Effect Controls (no Premiere 26:
+            // Opacity antes do Motion, e o ultimo efeito da lista primeiro). Descobre pela posicao
+            // do Motion e do Opacity e poe os efeitos na ordem em que o Premiere desenha.
+            var comps = [], iMotion = -1, iOpacity = -1;
             for (var c = 0; c < it.components.numItems; c++) {
                 var comp = it.components[c];
-                if (!motion && da_isMotion(comp)) { motion = da_motionProps(comp); continue; }
-                if (da_isTransform(comp)) {
-                    var tp = da_transformProps(comp);
-                    if (tp) { tp.name = da_compName(comp).display; transforms.push(tp); }
+                comps.push(comp);
+                if (iMotion < 0 && da_isMotion(comp)) iMotion = c;
+                if (iOpacity < 0 && da_isOpacity(comp)) iOpacity = c;
+            }
+            if (iMotion >= 0 && iOpacity >= 0 && iOpacity < iMotion) comps.reverse();
+            var seenOther = [];
+            for (var k = 0; k < comps.length; k++) {
+                var cp = comps[k];
+                if (!motion && da_isMotion(cp)) { motion = da_motionProps(cp); continue; }
+                if (da_isOpacity(cp) || da_isFixed(cp)) continue;
+                var nm = da_compName(cp), base = da_baseName(nm.display);
+                if (da_isTransform(cp)) {
+                    var tp = da_transformProps(cp);
+                    if (tp) { tp.name = nm.display; transforms.push(tp); }
+                    // efeito que desenha fora da imagem acima do Transform: a conta erra
+                    for (var o = 0; o < seenOther.length; o++) if (da_indexOf(above, seenOther[o]) < 0) above.push(seenOther[o]);
                     continue;
                 }
-                var nm = da_compName(comp);
-                if (DA_WARN_RE.test(da_baseName(nm.display)) || DA_WARN_RE.test(nm.match)) warns.push(da_baseName(nm.display));
+                if (!DA_SAFE_RE.test(base) && !DA_SAFE_RE.test(nm.match)) seenOther.push(base);
+                if (DA_WARN_RE.test(base) || DA_WARN_RE.test(nm.match)) warns.push(base);
             }
         } catch (e) {}
         if (!motion) {
@@ -201,7 +235,7 @@ function da_selected(seq) {
         }
         if (!motion) continue;
         out.push({
-            item: it, motion: motion, transforms: transforms, warns: warns,
+            item: it, motion: motion, transforms: transforms, warns: warns, above: above,
             media: da_mediaSize(it, seqW, seqH), seqW: seqW, seqH: seqH
         });
     }
@@ -439,16 +473,22 @@ function da_undo() {
 function da_canUndo() { return da_ok(DA_lastUndo ? DA_lastUndo.label : ""); }
 
 // resposta: clipes | clipes com tamanho aproximado | efeitos que podem atrapalhar (separados por ;)
+// resposta: clipes | clipes com tamanho aproximado | efeitos que podem atrapalhar (;) |
+//           efeitos acima de um Transform (;)
 function da_summary(list) {
-    var g = 0, w = [], seen = {};
+    var g = 0, w = [], ab = [], seen = {}, seenA = {};
     for (var i = 0; i < list.length; i++) {
         if (list[i].media.guess) g++;
         for (var k = 0; k < list[i].warns.length; k++) {
             var n = list[i].warns[k];
             if (!seen[n]) { seen[n] = 1; w.push(n); }
         }
+        for (var j = 0; j < list[i].above.length; j++) {
+            var a = list[i].above[j];
+            if (!seenA[a]) { seenA[a] = 1; ab.push(a); }
+        }
     }
-    return list.length + "|" + g + "|" + w.join(";").replace(/\|/g, "/");
+    return list.length + "|" + g + "|" + w.join(";").replace(/\|/g, "/") + "|" + ab.join(";").replace(/\|/g, "/");
 }
 
 // ---------------------------------------------------------------- anchor point
@@ -550,7 +590,7 @@ function da_align(side, target, useTransform) {
 
 function da_info() {
     var seq = da_seq();
-    if (!seq) return da_ok("0|0|");
+    if (!seq) return da_ok("0|0||");
     return da_ok(da_summary(da_selected(seq)));
 }
 
@@ -595,6 +635,13 @@ function da_diag() {
             var m = md.match(/VideoInfo>([^<]*)</);
             L.push("VideoInfo: " + (m ? m[1] : "(nao achei)"));
         } catch (e) { L.push("VideoInfo: erro " + e); }
+        try {
+            var sl = da_selected(seq);
+            for (var q = 0; q < sl.length; q++) if (sl[q].item === it) {
+                L.push("Transforms (ordem do Effect Controls): " + sl[q].transforms.length +
+                    "  | acima de um Transform: " + (sl[q].above.length ? sl[q].above.join(", ") : "nada"));
+            }
+        } catch (e) {}
         try {
             for (var c = 0; c < it.components.numItems; c++) {
                 var comp = it.components[c];

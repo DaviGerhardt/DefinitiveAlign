@@ -50,8 +50,8 @@ svg .f { fill: currentColor; stroke: none; }
 .menu-note { padding: 4px 8px; font-size: 11px; color: var(--muted); }
 
 /* secoes */
-.sec { padding: 11px 12px 13px; border-bottom: 1px solid var(--line); }
-.sec-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 9px; }
+.sec { padding: 9px 12px 11px; border-bottom: 1px solid var(--line); }
+.sec-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 7px; }
 .sec h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #ababab; }
 .hint { font-size: 11px; color: var(--muted); }
 
@@ -67,7 +67,7 @@ svg .f { fill: currentColor; stroke: none; }
 .grid button.last { background: var(--accent); border-color: var(--accent); color: #fff; }
 .grid .center { width: 20px; height: 20px; stroke-width: 1.6; }
 
-.target-row { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+.target-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .target-row > span { color: #b3b3b3; white-space: nowrap; }
 .seg { display: flex; flex: 1; padding: 2px; background: #1b1b1b; border: 1px solid #333; border-radius: 6px; }
 .seg button { flex: 1; height: 24px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-weight: 500; }
@@ -78,12 +78,12 @@ svg .f { fill: currentColor; stroke: none; }
 .aligns button.last { border-color: var(--accent); background: #2f3c52; color: #fff; }
 
 /* rodape */
-.foot { margin-top: auto; display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 5px 6px 5px 12px;
+.foot { margin-top: auto; display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 6px 4px 12px;
   background: var(--bg-2); border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: #666; flex-shrink: 0; }
 .dot.ok { background: var(--ok); } .dot.err { background: var(--err); } .dot.info { background: var(--accent); }
 .dot.warn { background: var(--warn); }
-.msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
 .msg.err { color: var(--err); }
 .undo { display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 4px;
   border: 1px solid var(--btn-line); background: var(--btn); color: #cfcfcf; font-size: 11px; flex-shrink: 0; }
