@@ -1,0 +1,4 @@
+{
+  "version": "1.0.0",
+  "notes": "Primeira versao: Anchor Point Mover (grade 3x3, Motion + Transform, sem a imagem sair do lugar) e Align (sequencia ou selecao), com keyframes de Position andando juntos e botao Desfazer."
+}

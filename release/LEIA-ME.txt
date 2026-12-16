@@ -1,0 +1,35 @@
+DefinitiveAlign - Anchor Point Mover + Align para o Premiere Pro
+by revmpt
+
+INSTALAR (so na primeira vez)
+1. Feche o Premiere.
+2. De dois cliques em Instalar.bat.
+3. Abra o Premiere: Janela > Extensoes > DefinitiveAlign.
+
+Prefere instalar na mao?
+- Copie a pasta "DefinitiveAlign" para:
+  %APPDATA%\Adobe\CEP\extensions\
+- E rode uma vez no Prompt de Comando (libera plugins nao assinados):
+  reg add "HKCU\Software\Adobe\CSXS.12" /v PlayerDebugMode /t REG_SZ /d 1 /f
+  (repita trocando 12 por 11 e 13)
+
+USAR
+- Selecione um ou mais clipes na timeline e clique num botao.
+- Grade 3x3: leva o Anchor Point (Motion e, se tiver, Transform) para aquele
+  ponto do clipe, sem a imagem sair do lugar.
+  Alt + clique: move o anchor sem compensar (a imagem anda junto).
+- Align: alinha ao quadro da sequencia ou, com "Selecao", entre os clipes
+  selecionados (2 ou mais).
+- Clipes com keyframes de Position: todos os keyframes andam juntos.
+- Desfazer (rodape): volta o ultimo clique inteiro de uma vez.
+
+ATUALIZAR
+O DefinitiveAlign procura versoes novas sozinho. Quando aparecer o aviso no
+topo do painel, clique nele. Nao precisa rodar o Instalar.bat de novo.
+
+DESINSTALAR
+Rode Desinstalar.bat.
+
+Algo deu errado? Com o painel aberto, acesse no navegador:
+http://localhost:8096  (console do painel, para ver erros)
+Registro: %APPDATA%\DefinitiveAlign\registro.txt

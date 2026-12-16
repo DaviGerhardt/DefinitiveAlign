@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>DefinitiveAlign</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-logo" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2"/><circle cx="10" cy="10" r="2"/><path d="M10 3v4M10 13v4M3 10h4M13 10h4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 20 20"><path d="M4 6h12M4 10h12M4 14h12"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></symbol>
+    <symbol id="i-center" viewBox="0 0 20 20"><circle cx="10" cy="10" r="4"/><path d="M10 2v4M10 14v4M2 10h4M14 10h4"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 20 20"><path d="M7 5L3 9l4 4"/><path d="M3 9h9a5 5 0 0 1 0 10h-2"/></symbol>
+    <symbol id="i-down" viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4M4 17h12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></symbol>
+    <!-- align: linha de referencia + 2 barras -->
+    <symbol id="a-left" viewBox="0 0 20 20"><path d="M3 2v16"/><rect class="f" x="5" y="5" width="11" height="3" rx="1"/><rect class="f" x="5" y="12" width="7" height="3" rx="1"/></symbol>
+    <symbol id="a-hcenter" viewBox="0 0 20 20"><path d="M10 2v16"/><rect class="f" x="4" y="5" width="12" height="3" rx="1"/><rect class="f" x="6" y="12" width="8" height="3" rx="1"/></symbol>
+    <symbol id="a-right" viewBox="0 0 20 20"><path d="M17 2v16"/><rect class="f" x="4" y="5" width="11" height="3" rx="1"/><rect class="f" x="8" y="12" width="7" height="3" rx="1"/></symbol>
+    <symbol id="a-top" viewBox="0 0 20 20"><path d="M2 3h16"/><rect class="f" x="5" y="5" width="3" height="11" rx="1"/><rect class="f" x="12" y="5" width="3" height="7" rx="1"/></symbol>
+    <symbol id="a-vcenter" viewBox="0 0 20 20"><path d="M2 10h16"/><rect class="f" x="5" y="4" width="3" height="12" rx="1"/><rect class="f" x="12" y="6" width="3" height="8" rx="1"/></symbol>
+    <symbol id="a-bottom" viewBox="0 0 20 20"><path d="M2 17h16"/><rect class="f" x="5" y="4" width="3" height="11" rx="1"/><rect class="f" x="12" y="8" width="3" height="7" rx="1"/></symbol>
+  </svg>
+
+  <div class="panel">
+    <header class="top">
+      <div class="brand"><svg class="logo"><use href="#i-logo"/></svg><span>DefinitiveAlign</span></div>
+      <div class="top-actions">
+        <button class="pill" id="updatePill" hidden title="Nova versão disponível"><svg><use href="#i-down"/></svg><span></span></button>
+        <button class="ib" id="btnMenu" aria-label="Menu" aria-haspopup="true" aria-expanded="false"><svg><use href="#i-menu"/></svg></button>
+      </div>
+      <div class="menu" id="menu" role="menu" hidden>
+        <button role="menuitemcheckbox" id="mTransform" aria-checked="true"><svg class="chk"><use href="#i-check"/></svg>Aplicar também no Transform</button>
+        <button role="menuitem" id="mUpdate">Procurar atualização</button>
+        <button role="menuitem" id="mGithub">Abrir no GitHub</button>
+        <div class="menu-sep"></div>
+        <div class="menu-note">Alt + clique na grade: move o anchor sem compensar a posição.</div>
+        <div class="menu-note" id="mVersion">v0.0.0 · by revmpt</div>
+      </div>
+    </header>
+
+    <section class="sec">
+      <div class="sec-head">
+        <h2>Anchor Point</h2>
+        <span class="hint" id="anchorHint">Motion + Transform</span>
+      </div>
+      <div class="grid-wrap">
+        <div class="grid" id="grid">
+          <button data-x="0"   data-y="0"   aria-label="Anchor no canto superior esquerdo"><svg style="transform:rotate(-45deg)"><use href="#i-arrow"/></svg></button>
+          <button data-x="0.5" data-y="0"   aria-label="Anchor no topo"><svg><use href="#i-arrow"/></svg></button>
+          <button data-x="1"   data-y="0"   aria-label="Anchor no canto superior direito"><svg style="transform:rotate(45deg)"><use href="#i-arrow"/></svg></button>
+          <button data-x="0"   data-y="0.5" aria-label="Anchor na esquerda"><svg style="transform:rotate(-90deg)"><use href="#i-arrow"/></svg></button>
+          <button data-x="0.5" data-y="0.5" aria-label="Anchor no centro"><svg class="center"><use href="#i-center"/></svg></button>
+          <button data-x="1"   data-y="0.5" aria-label="Anchor na direita"><svg style="transform:rotate(90deg)"><use href="#i-arrow"/></svg></button>
+          <button data-x="0"   data-y="1"   aria-label="Anchor no canto inferior esquerdo"><svg style="transform:rotate(-135deg)"><use href="#i-arrow"/></svg></button>
+          <button data-x="0.5" data-y="1"   aria-label="Anchor na base"><svg style="transform:rotate(180deg)"><use href="#i-arrow"/></svg></button>
+          <button data-x="1"   data-y="1"   aria-label="Anchor no canto inferior direito"><svg style="transform:rotate(135deg)"><use href="#i-arrow"/></svg></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-head"><h2>Align</h2></div>
+      <div class="target-row">
+        <span>Alinhar a:</span>
+        <div class="seg" role="group" aria-label="Alinhar a">
+          <button data-t="seq" aria-pressed="true">Sequência</button>
+          <button data-t="sel" aria-pressed="false">Seleção</button>
+        </div>
+      </div>
+      <div class="aligns" id="aligns">
+        <button data-a="left" title="Alinhar à esquerda" aria-label="Alinhar à esquerda"><svg><use href="#a-left"/></svg></button>
+        <button data-a="hcenter" title="Centralizar na horizontal" aria-label="Centralizar na horizontal"><svg><use href="#a-hcenter"/></svg></button>
+        <button data-a="right" title="Alinhar à direita" aria-label="Alinhar à direita"><svg><use href="#a-right"/></svg></button>
+        <button data-a="top" title="Alinhar ao topo" aria-label="Alinhar ao topo"><svg><use href="#a-top"/></svg></button>
+        <button data-a="vcenter" title="Centralizar na vertical" aria-label="Centralizar na vertical"><svg><use href="#a-vcenter"/></svg></button>
+        <button data-a="bottom" title="Alinhar à base" aria-label="Alinhar à base"><svg><use href="#a-bottom"/></svg></button>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span class="dot" id="dot"></span>
+      <span class="msg" id="msg">Selecione um clipe na timeline</span>
+      <button class="undo" id="btnUndo" disabled title="Desfazer o último clique do DefinitiveAlign"><svg><use href="#i-undo"/></svg>Desfazer</button>
+    </footer>
+  </div>
+
+  <div class="modal" id="updModal" hidden>
+    <div class="modal-card">
+      <h2 id="updTitle"></h2>
+      <div class="notes" id="updNotes"></div>
+      <p class="status" id="updProgress"></p>
+      <div class="modal-actions">
+        <button class="btn ghost" id="btnUpdLater">Depois</button>
+        <button class="btn" id="btnUpdNow">Atualizar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/core.js"></script>
+  <script src="js/updater.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
