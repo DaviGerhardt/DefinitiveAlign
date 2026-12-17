@@ -144,4 +144,39 @@ c = clip({ w: 735, h: 669, m: { pos: [0.5, 0.5], anc: [0.5, 0.5], scale: 100 }, 
   ui: ['Lumetri Color', 'T0'] }); sel = [c];
 eq('Lumetri acima do Transform: nao avisa', run('da_info()'), 'OK|1|0||');
 
+// 8: zoom no chat (como no print): video 1920x1080, Transform so com Scale 100 -> 200
+const tl = (ix, s) => run('(function(){var l=da_selected(app.project.activeSequence);var st=da_state(l[' + ix + '], da_timeFromSecs(' + s + '),true);return da_toSeq(st,[0,1080]);})()');
+c = clip({ w: 1920, h: 1080, m: { pos: [0.5, 0.5], anc: [0.5, 0.5], scale: 100 }, ts: [{ anc: [0.5, 0.5], pos: [0.5, 0.5], scaleK: { 13.5: 100, 14.1: 200 } }] }); sel = [c];
+playhead = 14.1;   // agulha no fim do zoom: nao pode atrapalhar
+let start = bAt(0, 13.5);
+okRes('zoom so Scale: seta inferior esquerda', run('da_anchor("0","1","1","1")'));
+eq('zoom: o comeco fica no lugar (sem preto)', bAt(0, 13.5), start);
+eq('zoom: termina no canto inferior esquerdo (canto preso)', tl(0, 14.1), [0, 1080]);
+eq('zoom: anchor do Transform em 0 / 1080', [c.t[0][0].v[0] * 1920, c.t[0][0].v[1] * 1080], [0, 1080]);
+
+// 9: zoom feito a mao: Position 960,540 -> 1900,10 e Scale 100 -> 200 (keyframes nos mesmos tempos)
+c = clip({ w: 1920, h: 1080, m: { pos: [0.5, 0.5], anc: [0.5, 0.5], scale: 100 },
+  ts: [{ anc: [0.5, 0.5], pos: [0.5, 0.5], posK: { 13.5: [0.5, 0.5], 14.1: [1900 / 1920, 10 / 1080] }, scaleK: { 13.5: 100, 14.1: 200 } }] }); sel = [c];
+start = bAt(0, 13.5);
+okRes('zoom a mao: seta inferior esquerda', run('da_anchor("0","1","1","1")'));
+eq('zoom a mao: comeco no lugar', bAt(0, 13.5), start);
+eq('zoom a mao: termina no anchor (canto preso)', tl(0, 14.1), [0, 1080]);
+eq('zoom a mao: Position parada em todos os keyframes', [c.t[0][1].k[13.5].map(v => v), c.t[0][1].k[14.1]].map(v => [v[0] * 1920, v[1] * 1080]), [[0, 1080], [0, 1080]]);
+
+// 10: slide (so Position animada, sem Scale animado): a animacao e mantida
+c = clip({ w: 1920, h: 1080, m: { pos: [0.5, 0.5], anc: [0.5, 0.5], scale: 50, posK: { 0: [0, 0.5], 1: [0.5, 0.5] } } }); sel = [c];
+playhead = 1;
+const s0 = bAt(0, 0), s1 = bAt(0, 1);
+okRes('slide: seta da direita', run('da_anchor("1","0.5","1","1")'));
+eq('slide: comeco do slide igual', bAt(0, 0), s0);
+eq('slide: fim do slide igual', bAt(0, 1), s1);
+
+// 11: pop com exagero 0 -> 110 -> 100: no 100 a imagem esta no lugar e o pop sai da direita
+c = clip({ w: 735, h: 669, m: { pos: [0.5, 0.5], anc: [0.5, 0.5], scale: 100 }, ts: [{ anc: [0.5, 0.5], pos: [0.5, 0.5], scaleK: { 0: 0, 0.3: 110, 0.5: 100 } }] }); sel = [c];
+playhead = 0.2;
+const pop = bAt(0, 0.5);
+okRes('pop com exagero: seta da direita', run('da_anchor("1","0.5","1","1")'));
+eq('pop: no fim (100%) esta no centro', bAt(0, 0.5), pop);
+mid = bAt(0, 0.15); eq('pop: cresce a partir da borda direita', [mid.x1, (mid.y0 + mid.y1) / 2], [pop.x1, (pop.y0 + pop.y1) / 2]);
+
 process.exit(fail ? 1 : 0);

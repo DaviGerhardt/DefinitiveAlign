@@ -361,33 +361,52 @@ function da_solveAnchor(st, fx, fy, compensate) {
     return res;
 }
 
-// Instante usado na compensacao: se alguma escala tem keyframes (pop in, pop out...), o
-// instante em que a imagem esta MAIOR (o tamanho "de verdade" dela); senao, a agulha.
+// Uma etapa (um Transform ou o Motion) esta "animada" quando o Scale ou a Rotation tem keyframes:
+// zoom, pop in, pop out, giro. Nessas, a Position fica parada e a animacao sai do anchor.
+function da_stageAnimated(scale, scaleW, rot) {
+    return da_isKeyed(scale) || da_isKeyed(scaleW) || da_isKeyed(rot);
+}
+
+// Instante em que a imagem fica no lugar depois do clique: o keyframe de Scale em que as etapas
+// animadas estao mais perto de 100% (o tamanho natural). Pop in 0 -> 100: o fim. Zoom in
+// 100 -> 200: o comeco. Sem Scale animado: a agulha.
 function da_refTime(seq, c, useT) {
     var now = da_clipTime(seq, c.item);
-    var props = [c.motion.scale, c.motion.scaleW];
+    var stages = [{ scale: c.motion.scale, scaleW: c.motion.scaleW, idx: -1 }];
     var trs = da_activeTransforms(c, useT);
-    for (var i = 0; i < trs.length; i++) { props.push(trs[i].scale); props.push(trs[i].scaleW); }
-    var cand = [];
-    for (var j = 0; j < props.length; j++) {
-        if (props[j] && da_isKeyed(props[j])) {
-            var ks = da_keys(props[j]);
-            for (var k = 0; k < ks.length; k++) cand.push(ks[k]);
+    for (var i = 0; i < trs.length; i++) stages.push({ scale: trs[i].scale, scaleW: trs[i].scaleW, idx: i });
+    var cand = [], animated = [];
+    for (var j = 0; j < stages.length; j++) {
+        var sg = stages[j], any = false;
+        var ps = [sg.scale, sg.scaleW];
+        for (var p = 0; p < ps.length; p++) {
+            if (ps[p] && da_isKeyed(ps[p])) {
+                any = true;
+                var ks = da_keys(ps[p]);
+                for (var k = 0; k < ks.length; k++) cand.push(ks[k]);
+            }
         }
+        if (any) animated.push(sg.idx);
     }
     if (!cand.length) return now;
-    var best = now, bestArea = da_area(da_state(c, now, useT));
+    var best = now, bestD = 1e12;
     for (var q = 0; q < cand.length; q++) {
-        var a = da_area(da_state(c, cand[q], useT));
-        if (a > bestArea + 1e-9) { bestArea = a; best = cand[q]; }
+        var dd = da_distFrom100(da_state(c, cand[q], useT), animated);
+        if (dd < bestD - 1e-9) { bestD = dd; best = cand[q]; }
     }
     return best;
 }
 
-function da_area(st) {
-    var a = Math.abs(st.mSx * st.mSy);
-    for (var i = 0; i < st.trs.length; i++) a *= Math.abs(st.trs[i].sx * st.trs[i].sy);
-    return a;
+// quao longe de 100% estao as etapas animadas (0 = tamanho natural)
+function da_distFrom100(st, animated) {
+    var a = 1;
+    for (var i = 0; i < animated.length; i++) {
+        var ix = animated[i];
+        if (ix < 0) a *= Math.abs(st.mSx * st.mSy);
+        else a *= Math.abs(st.trs[ix].sx * st.trs[ix].sy);
+    }
+    if (a < 1e-9) return 1e9;   // imagem sumida (scale 0): nunca e a referencia
+    return Math.abs(Math.log(a));
 }
 
 // ---------------------------------------------------------------- escrita
@@ -407,6 +426,18 @@ function da_queueShift(writes, p, dx, dy, w, h) {
     } else {
         var v2 = p.getValue();
         writes.push({ p: p, t: null, v: [Number(v2[0]) + nx, Number(v2[1]) + ny] });
+    }
+}
+
+// Poe o mesmo ponto (px) em todos os keyframes (ou no valor fixo): a Position fica parada.
+function da_queueSet(writes, p, px, w, h) {
+    if (!p) return;
+    var v = [px[0] / w, px[1] / h];
+    if (da_isKeyed(p)) {
+        var ks = da_keys(p);
+        for (var i = 0; i < ks.length; i++) writes.push({ p: p, t: ks[i], v: v });
+    } else {
+        writes.push({ p: p, t: null, v: v });
     }
 }
 
@@ -509,12 +540,26 @@ function da_anchor(fx, fy, compensate, useTransform) {
             var st = da_state(c, da_refTime(seq, c, useT), useT);
             var d = da_solveAnchor(st, fx, fy, comp);
             var u = da_tUnits(c), trs = da_activeTransforms(c, useT);
+            // Position de cada etapa: se a etapa tem zoom/pop/giro, fica PARADA no valor que deixa a
+            // imagem no lugar no instante de referencia (a animacao de Position feita a mao e
+            // substituida, para o zoom terminar no anchor). Sem isso (um slide, por exemplo), todos
+            // os keyframes andam juntos e a animacao e mantida.
             for (var k = 0; k < trs.length; k++) {
-                da_queueShift(writes, trs[k].anchor, d.trs[k].dAnc[0], d.trs[k].dAnc[1], u.w, u.h);
-                da_queueShift(writes, trs[k].pos, d.trs[k].dPos[0], d.trs[k].dPos[1], u.w, u.h);
+                var tf = trs[k], trd = d.trs[k], trst = st.trs[k];
+                da_queueShift(writes, tf.anchor, trd.dAnc[0], trd.dAnc[1], u.w, u.h);
+                if (comp && da_stageAnimated(tf.scale, tf.scaleW, tf.rot)) {
+                    da_queueSet(writes, tf.pos, [trst.pos[0] + trd.dPos[0], trst.pos[1] + trd.dPos[1]], u.w, u.h);
+                } else {
+                    da_queueShift(writes, tf.pos, trd.dPos[0], trd.dPos[1], u.w, u.h);
+                }
             }
-            da_queueShift(writes, c.motion.anchor, d.mAnc[0], d.mAnc[1], c.media.w, c.media.h);
-            da_queueShift(writes, c.motion.pos, d.mPos[0], d.mPos[1], c.seqW, c.seqH);
+            var m = c.motion;
+            da_queueShift(writes, m.anchor, d.mAnc[0], d.mAnc[1], c.media.w, c.media.h);
+            if (comp && da_stageAnimated(m.scale, m.scaleW, m.rot)) {
+                da_queueSet(writes, m.pos, [st.mPos[0] + d.mPos[0], st.mPos[1] + d.mPos[1]], c.seqW, c.seqH);
+            } else {
+                da_queueShift(writes, m.pos, d.mPos[0], d.mPos[1], c.seqW, c.seqH);
+            }
         }
     } catch (e) {
         return da_err("Nao consegui ler os clipes: " + e);

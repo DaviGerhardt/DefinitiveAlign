@@ -1,4 +1,4 @@
 {
-  "version": "1.0.3",
-  "notes": "Painel mais limpo: saiu o texto \"Motion + Transform\" e o rodape fica so com o Desfazer. Mensagens aparecem apenas quando ha erro ou aviso."
+  "version": "1.0.4",
+  "notes": "Zoom e pop pelo anchor: com o Scale animado, a animacao sai do ponto escolhido e a Position fica parada (animacao de Position feita a mao e substituida). A imagem fica no lugar no tamanho natural (Scale perto de 100%): o comeco de um zoom-in nao sai mais do lugar. Slides (so Position animada) continuam iguais."
 }
