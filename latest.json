@@ -1,4 +1,4 @@
 {
-  "version": "1.0.2",
-  "notes": "Aviso no rodape quando o Transform esta abaixo de efeitos como Drop Shadow ou Turbulent Displace (nesse caso a imagem pula): coloque o Transform em 1o na lista de efeitos. Varios Transforms empilhados agora sao calculados na ordem certa do Effect Controls. O Diagnostico mostra a ordem dos efeitos."
+  "version": "1.0.3",
+  "notes": "Painel mais limpo: saiu o texto \"Motion + Transform\" e o rodape fica so com o Desfazer. Mensagens aparecem apenas quando ha erro ou aviso."
 }

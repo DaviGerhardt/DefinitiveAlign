@@ -43,10 +43,7 @@
     </header>
 
     <section class="sec">
-      <div class="sec-head">
-        <h2>Anchor Point</h2>
-        <span class="hint" id="anchorHint">Motion + Transform</span>
-      </div>
+      <div class="sec-head"><h2>Anchor Point</h2></div>
       <div class="grid-wrap">
         <div class="grid" id="grid">
           <button data-x="0"   data-y="0"   aria-label="Anchor no canto superior esquerdo"><svg style="transform:rotate(-45deg)"><use href="#i-arrow"/></svg></button>
@@ -82,8 +79,8 @@
     </section>
 
     <footer class="foot">
-      <span class="dot" id="dot"></span>
-      <span class="msg" id="msg">Selecione um clipe na timeline</span>
+      <span class="dot" id="dot" hidden></span>
+      <span class="msg" id="msg" aria-live="polite"></span>
       <button class="undo" id="btnUndo" disabled title="Desfazer o último clique do DefinitiveAlign"><svg><use href="#i-undo"/></svg>Desfazer</button>
     </footer>
   </div>

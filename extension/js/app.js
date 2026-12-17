@@ -8,14 +8,18 @@
 
   // ---------- rodape ----------
   let msgTimer = null;
+  // O rodape so mostra erro e aviso (e a resposta de "Procurar atualizacao"); sem nada a dizer,
+  // fica so o Desfazer. Mensagens que nao sao fixas somem sozinhas.
   function status(text, kind, sticky) {
-    $('msg').textContent = text;
+    $('msg').textContent = text || '';
     $('msg').title = '';
     $('msg').className = 'msg' + (kind === 'err' ? ' err' : '');
     $('dot').className = 'dot' + (kind ? ' ' + kind : '');
+    $('dot').hidden = !text;
     clearTimeout(msgTimer);
-    if (!sticky) msgTimer = setTimeout(refreshInfo, kind === 'warn' ? 8000 : 4000);
+    if (text && !sticky) msgTimer = setTimeout(refreshInfo, kind === 'warn' ? 8000 : 4000);
   }
+  function clearStatus() { status(''); }
   // Transform abaixo de efeitos que desenham fora da imagem (Drop Shadow, Turbulent Displace...):
   // a conta erra e a imagem pula. O script nao muda a ordem dos efeitos: pede para a pessoa.
   function orderWarn(parts, sticky) {
@@ -30,12 +34,11 @@
 
   async function refreshInfo() {
     const r = await FP.host('da_info');
-    if (!r.ok) { status('Abra uma sequência no Premiere', '', true); return; }
+    if (!r.ok) { clearStatus(); return; }
     const parts = r.value.split('|');
     const n = Number(parts[0]) || 0;
     if (n && orderWarn(parts, true)) return;
-    if (n) status(plural(n, 'clipe selecionado', 'clipes selecionados'), 'info', true);
-    else status('Selecione um clipe na timeline', '', true);
+    clearStatus();
   }
 
   async function refreshUndo() {
@@ -58,18 +61,18 @@
         const parts = r.value.split('|');
         const n = Number(parts[0]) || 0, guessed = Number(parts[1]) || 0;
         const warns = (parts[2] || '').split(';').filter(Boolean);
-        let t = okText + ' · ' + plural(n, 'clipe', 'clipes');
         markLast(container, btn);
         FP.log(fn, args.join(','), '->', r.value);
         if (orderWarn(parts, false)) return;
         if (warns.length) {
           // efeito que mexe na imagem e o plugin nao sabe calcular
-          status(warns.join(', ') + ' pode deslocar · ' + plural(n, 'clipe', 'clipes'), 'warn');
+          status(warns.join(', ') + ' pode deslocar o resultado', 'warn');
           $('msg').title = 'O efeito ' + warns.join(', ') + ' mexe na imagem e o DefinitiveAlign não sabe calcular ele.';
+        } else if (guessed) {
+          status('Texto/gráfico: tamanho aproximado', 'warn');
+          $('msg').title = 'O Premiere não informa o tamanho da caixa de texto: o alinhamento usa o quadro da sequência.';
         } else {
-          if (guessed) t += ' (texto/gráfico: tamanho aproximado)';
-          status(t, 'ok');
-          $('msg').title = '';
+          clearStatus();   // deu certo: nada a dizer
         }
       } else {
         status(r.error, 'err');
@@ -132,7 +135,7 @@
     try {
       const r = await FP.host('da_undo');
       if (r.ok) {
-        status('Desfeito', 'ok');
+        clearStatus();
         document.querySelectorAll('.last').forEach(function (b) { b.classList.remove('last'); });
       } else status(r.error, 'err');
     } finally {
@@ -144,7 +147,6 @@
   // ---------- menu ----------
   function paintMenu() {
     $('mTransform').setAttribute('aria-checked', String(!!FP.config.useTransform));
-    $('anchorHint').textContent = FP.config.useTransform ? 'Motion + Transform' : 'Só Motion';
     $('mVersion').textContent = 'v' + FP.version + ' · by revmpt';
   }
   function openMenu(open) {
@@ -174,7 +176,7 @@
       FP.log('diagnostico salvo em', file);
       copyText(text);
       FP.node.cp.spawn('notepad.exe', [file], { detached: true, stdio: 'ignore' }).unref();
-      status('Diagnóstico copiado e aberto no Bloco de Notas', 'ok');
+      clearStatus();   // o Bloco de Notas ja abre com o texto (que tambem fica copiado)
     } catch (e) {
       status('Não consegui salvar o diagnóstico: ' + e.message, 'err');
     }
@@ -201,8 +203,7 @@
       if (info) {
         pill.hidden = false;
         pill.querySelector('span').textContent = 'v' + info.version;
-        if (manual) openUpdate();
-        else status('Nova versão disponível: v' + info.version, 'info');
+        if (manual) { clearStatus(); openUpdate(); }
       } else {
         pill.hidden = true;
         if (manual) status('Você está na versão mais nova', 'ok');

@@ -94,7 +94,7 @@ svg .f { fill: currentColor; stroke: none; }
 /* atualizacao */
 .modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
   padding: 14px; background: rgba(0,0,0,.55); }
-.modal[hidden], .menu[hidden], .pill[hidden] { display: none; }
+.modal[hidden], .menu[hidden], .pill[hidden], .dot[hidden] { display: none; }
 .modal-card { width: 100%; max-width: 300px; padding: 14px; background: #2a2a2a; border: 1px solid #404040; border-radius: 8px; }
 .modal-card h2 { margin: 0 0 8px; font-size: 13px; color: #f0f0f0; }
 .notes { max-height: 130px; overflow: auto; color: #c2c2c2; white-space: pre-wrap; }
