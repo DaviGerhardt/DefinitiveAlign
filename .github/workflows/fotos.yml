@@ -3,7 +3,7 @@ name: Fotos do instalador (nao publica)
 on:
   push:
     branches: ['claude/**']
-    paths: ['release/**', 'tests/fotos.ps1', '.github/workflows/fotos.yml']
+    paths: ['release/**', 'tests/*.ps1', 'latest.json', '.github/workflows/fotos.yml']
 
 permissions:
   contents: write
@@ -22,6 +22,11 @@ jobs:
       - name: Fotografar cada tela
         shell: pwsh
         run: ./tests/fotos.ps1
+      - name: Contar piscadas da animacao (1.0.5 = a que piscava, so para comparar)
+        shell: pwsh
+        run: |
+          curl.exe -sL -o out/DefinitiveAlign-Setup-v1.0.5.exe https://github.com/DaviGerhardt/DefinitiveAlign/releases/download/v1.0.5/DefinitiveAlign-Setup-v1.0.5.exe
+          Get-ChildItem out/DefinitiveAlign-Setup-v*.exe | ForEach-Object { ./tests/piscadas.ps1 $_.FullName }
       - name: Guardar no ramo fotos-instalador
         if: always()
         shell: bash

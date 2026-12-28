@@ -112,12 +112,20 @@ var
   Desinstalou: Boolean;
   // animação: o anchor vai ate o canto e a imagem da um pop a partir dele
   GrandeQ, PequenoQ: TQuadros;
-  Grande, Pequeno: TBitmapImage;
+  Grande, Pequeno: TBitmapImage; // imagens fixas do instalador; os quadros vao por cima
+  Mem: LongWord;
   GW, GH, GX0, GY0, GX1, GY1: Integer;
   Quadro, Passo, Conta: Integer;
   Relogio: LongWord;
 
 function SetTimer(hWnd, nIDEvent, uElapse, lpTimerFunc: LongWord): LongWord; external 'SetTimer@user32.dll stdcall';
+function GetDC(hWnd: HWND): LongWord; external 'GetDC@user32.dll stdcall';
+function ReleaseDC(hWnd: HWND; DC: LongWord): Integer; external 'ReleaseDC@user32.dll stdcall';
+function CreateCompatibleDC(DC: LongWord): LongWord; external 'CreateCompatibleDC@gdi32.dll stdcall';
+function DeleteDC(DC: LongWord): BOOL; external 'DeleteDC@gdi32.dll stdcall';
+function SelectObject(DC, Obj: LongWord): LongWord; external 'SelectObject@gdi32.dll stdcall';
+function SetStretchBltMode(DC: LongWord; Mode: Integer): Integer; external 'SetStretchBltMode@gdi32.dll stdcall';
+function StretchBlt(DC: LongWord; X, Y, W, H: Integer; Src: LongWord; SX, SY, SW, SH: Integer; Rop: LongWord): BOOL; external 'StretchBlt@gdi32.dll stdcall';
 function KillTimer(hWnd, uIDEvent: LongWord): BOOL; external 'KillTimer@user32.dll stdcall';
 
 function Dois(N: Integer): String;
@@ -146,13 +154,17 @@ begin
   end;
 end;
 
-procedure PorGrande(Base: TBitmapImage);
+// desenha direto na janela: trocar o Bitmap do controle apaga o fundo a cada quadro e a imagem pisca
+procedure Pintar(Dono: TWinControl; Q: TBitmap; X, Y, W, H: Integer);
+var DC, Velho: LongWord;
 begin
-  if Grande = nil then Exit;
-  Grande.Parent := Base.Parent;
-  Grande.SetBounds(Base.Left + (GX0 * Base.Width) div GW, Base.Top + (GY0 * Base.Height) div GH,
-    ((GX1 - GX0) * Base.Width) div GW, ((GY1 - GY0) * Base.Height) div GH);
-  Grande.BringToFront;
+  DC := GetDC(Dono.Handle);
+  if DC = 0 then Exit;
+  Velho := SelectObject(Mem, Q.Handle);
+  SetStretchBltMode(DC, 4);
+  StretchBlt(DC, X, Y, W, H, Mem, 0, 0, Q.Width, Q.Height, $00CC0020);
+  SelectObject(Mem, Velho);
+  ReleaseDC(Dono.Handle, DC);
 end;
 
 procedure Girar(H, Msg, Id, Tempo: LongWord);
@@ -162,8 +174,11 @@ begin
     if Conta < Passo then Exit;
     Conta := 0;
     Quadro := (Quadro + 1) mod QUADROS;
-    if (Grande <> nil) and Grande.Parent.Visible then Grande.Bitmap.Assign(GrandeQ[Quadro]);
-    if (Pequeno <> nil) and Pequeno.Parent.Visible then Pequeno.Bitmap.Assign(PequenoQ[Quadro]);
+    if (Grande <> nil) and Grande.Visible and Grande.Parent.Visible then
+      Pintar(Grande.Parent, GrandeQ[Quadro], Grande.Left + (GX0 * Grande.Width) div GW, Grande.Top + (GY0 * Grande.Height) div GH,
+        ((GX1 - GX0) * Grande.Width) div GW, ((GY1 - GY0) * Grande.Height) div GH);
+    if (Pequeno <> nil) and Pequeno.Visible and Pequeno.Parent.Visible then
+      Pintar(Pequeno.Parent, PequenoQ[Quadro], Pequeno.Left, Pequeno.Top, Pequeno.Width, Pequeno.Height);
   except
     KillTimer(0, Relogio);
     Relogio := 0;
@@ -179,26 +194,13 @@ begin
     if W <= 170 then begin GW := 164; GH := 314; GX0 := 17; GY0 := 55; GX1 := 148; GY1 := 186; end
     else if W <= 250 then begin GW := 246; GH := 471; GX0 := 25; GY0 := 82; GX1 := 222; GY1 := 279; end
     else begin GW := 328; GH := 628; GX0 := 33; GY0 := 110; GX1 := 295; GY1 := 372; end;
-    if Carregar('w' + IntToStr(GW), GrandeQ) then
-    begin
-      Grande := TBitmapImage.Create(WizardForm);
-      Grande.Stretch := True;
-      Grande.Bitmap.Assign(GrandeQ[0]);
-      PorGrande(B);
-    end;
+    if Carregar('w' + IntToStr(GW), GrandeQ) then Grande := B;
     W := WizardForm.WizardSmallBitmapImage.Width;
     if W <= 60 then S := 55 else if W <= 90 then S := 82 else S := 110;
-    if Carregar('s' + IntToStr(S), PequenoQ) then
-    begin
-      Pequeno := TBitmapImage.Create(WizardForm);
-      Pequeno.Parent := WizardForm.WizardSmallBitmapImage.Parent;
-      Pequeno.Stretch := True;
-      Pequeno.SetBounds(WizardForm.WizardSmallBitmapImage.Left, WizardForm.WizardSmallBitmapImage.Top,
-        WizardForm.WizardSmallBitmapImage.Width, WizardForm.WizardSmallBitmapImage.Height);
-      Pequeno.Bitmap.Assign(PequenoQ[0]);
-      Pequeno.BringToFront;
-    end;
+    if Carregar('s' + IntToStr(S), PequenoQ) then Pequeno := WizardForm.WizardSmallBitmapImage;
     if (Grande = nil) and (Pequeno = nil) then Exit;
+    Mem := CreateCompatibleDC(0);
+    if Mem = 0 then Exit;
     // uma volta a cada 2,4 segundos
     Passo := 1;
     Relogio := SetTimer(0, 0, 50, CreateCallback(@Girar));
@@ -210,15 +212,16 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if CurPageID = wpFinished then PorGrande(WizardForm.WizardBitmapImage2)
-  else if CurPageID = wpWelcome then PorGrande(WizardForm.WizardBitmapImage);
-  if Pequeno <> nil then Pequeno.Visible := WizardForm.WizardSmallBitmapImage.Visible;
+  if Grande = nil then Exit;
+  if CurPageID = wpFinished then Grande := WizardForm.WizardBitmapImage2 else Grande := WizardForm.WizardBitmapImage;
 end;
 
 procedure DeinitializeSetup();
 begin
   if Relogio <> 0 then KillTimer(0, Relogio);
   Relogio := 0;
+  if Mem <> 0 then DeleteDC(Mem);
+  Mem := 0;
 end;
 
 // já tem um DefinitiveAlign? Vale também para quem instalou pelo .bat antigo (sem registro no Windows)
