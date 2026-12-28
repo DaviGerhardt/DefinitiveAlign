@@ -193,7 +193,7 @@
   }
 
   // ---------- atualizacao ----------
-  let pending = null;
+  let pending = null, updating = false;
   async function checkUpdate(manual) {
     if (manual) status('Procurando atualização…', 'info');
     try {
@@ -227,7 +227,7 @@
   $('btnUpdNow').addEventListener('click', async function () {
     const pr = $('updProgress');
     const btn = this;
-    btn.disabled = true;
+    btn.disabled = updating = true;
     try {
       const r = await FP.updater.apply(pending, function (t) { pr.textContent = t; });
       if (r.restart) pr.textContent = 'Atualizado! Feche e abra o Premiere para terminar.';
@@ -235,7 +235,7 @@
     } catch (e) {
       pr.textContent = 'Não deu: ' + e.message;
       pr.classList.add('err');
-      btn.disabled = false;
+      btn.disabled = updating = false;
     }
   });
 
@@ -257,8 +257,14 @@
   }
   document.documentElement.addEventListener('mouseenter', infoIfStale);
   window.addEventListener('focus', infoIfStale);
+  // rodaram o instalador por cima com o painel aberto: carrega a versao nova
+  window.addEventListener('focus', function () {
+    const v = busy || updating ? '' : FP.updater.onDisk();
+    if (v && v !== FP.version) location.reload();
+  });
 
   // atualizacao: ao abrir e a cada 6 h
+  FP.updater.clean();
   setTimeout(function () { checkUpdate(false); }, 3000);
   setInterval(function () { checkUpdate(false); }, 6 * 60 * 60 * 1000);
 })();

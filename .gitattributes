@@ -1,3 +1,4 @@
-*.bat text eol=crlf
-*.txt text eol=crlf
 * text=auto
+*.iss text eol=crlf
+*.bmp binary
+*.ico binary

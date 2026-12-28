@@ -1,4 +1,4 @@
 {
-  "version": "1.0.4",
-  "notes": "Zoom e pop pelo anchor: com o Scale animado, a animacao sai do ponto escolhido e a Position fica parada (animacao de Position feita a mao e substituida). A imagem fica no lugar no tamanho natural (Scale perto de 100%): o comeco de um zoom-in nao sai mais do lugar. Slides (so Position animada) continuam iguais."
+  "version": "1.0.5",
+  "notes": "Instalador novo: um arquivo só, com dois cliques. Também atualiza e desinstala, e o plugin aparece nos Aplicativos do Windows."
 }

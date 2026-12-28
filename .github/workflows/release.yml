@@ -3,7 +3,7 @@ name: Publicar versao
 on:
   push:
     branches: [main]
-    paths: ['extension/**', 'release/**', 'tests/**', 'latest.json', '.github/workflows/release.yml']
+    paths: ['extension/**', 'release/**', 'tests/**', 'latest.json', '.github/workflows/**']
   workflow_dispatch:
 
 permissions:
@@ -14,41 +14,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  teste:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/teste.yml
+
   release:
+    needs: teste
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Conferir o codigo do painel
-        run: |
-          for f in extension/js/*.js; do node --check "$f"; done
-          npx --yes acorn@8 --ecma3 --silent extension/jsx/host.jsx
-          node tests/host.test.js
-
-      - name: Montar o DefinitiveAlign
-        id: build
-        run: ./release/build.sh
-
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador
+          path: out
       - name: Publicar a versao (Releases)
         env:
           GH_TOKEN: ${{ github.token }}
-          VER: ${{ steps.build.outputs.version }}
         run: |
-          tag="v$VER"
+          ver=$(python3 -c 'import json;print(json.load(open("latest.json"))["version"])')
+          tag="v$ver"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "A versao $tag ja existe. Para publicar, aumente a versao no manifest e no latest.json."
             exit 0
           fi
+          # o painel ate a 1.0.4 so sabe se atualizar por este .zip (so a pasta do plugin)
+          mkdir -p out/zip && cp -r extension out/zip/DefinitiveAlign
+          (cd out/zip && zip -qr -X "../DefinitiveAlign-v$ver.zip" DefinitiveAlign)
           notes=$(python3 -c 'import json;print(json.load(open("latest.json"))["notes"])')
           cat > notes.md <<NOTES
           $notes
 
           ### Como instalar
-          Baixe o **DefinitiveAlign-v$VER.zip** aqui embaixo, em *Assets*, extraia e de dois cliques no **Instalar.bat**.
-          Depois abra o Premiere: **Janela > Extensoes > DefinitiveAlign**.
+          1. Baixe o **DefinitiveAlign-Setup-v$ver.exe** aqui embaixo, em *Assets*, e dê dois cliques.
+             Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** > **Executar assim mesmo**.
+          2. No Premiere: **Janela > Extensões > DefinitiveAlign**. Se ele não aparecer, feche e abra o Premiere.
 
-          Ja tem o DefinitiveAlign? Ele se atualiza sozinho: clique no aviso no topo do painel.
+          Já tem o DefinitiveAlign? O painel avisa e atualiza com um clique, ou rode este instalador por cima.
+          (O arquivo .zip é só para o painel das versões antigas se atualizar.)
 
           by revmpt
           NOTES
-          gh release create "$tag" "out/DefinitiveAlign-v$VER.zip" --title "DefinitiveAlign $VER" --notes-file notes.md
+          gh release create "$tag" "out/DefinitiveAlign-Setup-v$ver.exe" "out/DefinitiveAlign-v$ver.zip" --target "$GITHUB_SHA" --title "DefinitiveAlign $ver" --notes-file notes.md
