@@ -31,15 +31,6 @@ jobs:
       - name: Instalar, atualizar e desinstalar
         shell: bash
         run: node tests/instalador.js
-      - name: Fotos da tela do instalador
-        shell: pwsh
-        run: ./tests/fotos.ps1
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: fotos
-          path: fotos
-          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: instalador
